@@ -2,8 +2,8 @@
 // greedily picking the play with the best lane swing, then the real game
 // applies the plan one card at a time so the player can watch it unfold.
 
-import { CARDS } from './cards.js';
-import { DIFFICULTIES, lanePower, playCard } from './state.js';
+import { CARDS, COUNTERS } from './cards.js';
+import { DIFFICULTIES, cardBonuses, lanePower, playCard } from './state.js';
 
 function cloneForPlanning(G) {
   return {
@@ -24,13 +24,31 @@ function evaluate(G) {
     const diff = mine - theirs;
     // Winning a lane by a little is nearly as good as by a lot; losing narrowly still hurts.
     score += diff > 0 ? 4 + diff : diff * 1.15;
-    // Anchors bank power into next round.
+    // Anchors bank power into next round — and so do Anselm's Bloom
+    // cards (Rooted Patience). Echo cards grow with the board, Sap
+    // cards keep wilting the challenger's strongest chart, and a
+    // live counter is worth defending, so all three earn a premium
+    // beyond the power lanePower already counts.
     for (const inst of G.lanes[i].opp) {
-      if (CARDS[inst.defId].ability === 'anchor' && !inst.anchored) score += 1.2;
+      const def = CARDS[inst.defId];
+      const rooted = def.ability === 'anchor' || (G.oppIndex === 1 && def.suit === 'bloom');
+      if (rooted && !inst.anchored) score += 1.2;
+      if (def.ability === 'echo') score += 0.5;
+      if (def.ability === 'sap' && G.lanes[i].player.length > 0) score += 0.6;
+      if (cardBonuses(G, i, 'opp', inst).counter > 0) score += 0.4;
+    }
+    // The challenger's Sap and Echo threaten next round too.
+    for (const inst of G.lanes[i].player) {
+      const def = CARDS[inst.defId];
+      if (def.ability === 'sap' && G.lanes[i].opp.length > 0) score -= 0.5;
+      if (def.ability === 'echo') score -= 0.4;
     }
   }
-  score += G.opp.shield * 0.7;
+  // Life and shield on both sides, so Ward and Siphon plays are
+  // priced honestly whichever duelist the planner is steering.
+  score += G.opp.shield * 0.7 - G.player.shield * 0.7;
   score += (G.opp.maxLife - G.opp.life) * -0.4 + G.opp.life * 0.25;
+  score += (G.player.maxLife - G.player.life) * 0.4 - G.player.life * 0.25;
   return score;
 }
 
@@ -101,9 +119,16 @@ export function keeperIntent(G) {
   for (let i = 0; i < 3; i++) {
     const lane = G.lanes[i];
     // A lane the keeper is already losing narrowly draws their eye;
-    // one they hold comfortably does not need the help.
+    // one they hold comfortably does not need the help. A lane where
+    // the challenger has parked the suit the keeper's hand counters
+    // draws it too — the wheel is part of how keepers spend.
     const deficit = lanePower(G, i, 'player') - lanePower(G, i, 'opp');
-    const score = (suitWeight[lane.suit] || 0) + Math.max(0, deficit) * 0.8;
+    const counterBait = lane.player.reduce((n, inst) => {
+      const prey = CARDS[inst.defId].suit;
+      const hunter = Object.keys(COUNTERS).find(s => COUNTERS[s] === prey);
+      return n + (suitWeight[hunter] ? 2.2 : 0);
+    }, 0);
+    const score = (suitWeight[lane.suit] || 0) + Math.max(0, deficit) * 0.8 + counterBait;
     if (!best || score > best.score) best = { lane: i, score };
   }
   const lane = G.lanes[best.lane];

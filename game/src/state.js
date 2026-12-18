@@ -2,7 +2,8 @@
 // Pure logic — no DOM — so the same module drives the browser game
 // and the headless auto-play test under Node.
 
-import { CARDS, buildDeck, makeInstance } from './cards.js';
+import { CARDS, COUNTERS, COUNTER_VERBS, buildDeck, makeInstance } from './cards.js';
+import { hasRelic } from './relics.js';
 
 export const LANES = [
   { id: 'harbour',     name: 'Harbour',     suit: 'wave',  motto: 'Where every chart begins' },
@@ -22,13 +23,16 @@ export const DIFFICULTIES = {
 export const OPPONENTS = [
   { name: 'Mira the Harbourmaster', role: 'Keeper of the Harbour Chart', suit: 'wave',
     hue: '#e0654a', deep: '#5e2415', taunt: 'The tide took your chart, love. Come back at low water.',
-    intro: 'Mira stamps your blank chart with a coral seal. "Win my harbour, if you can read it."' },
+    intro: 'Mira stamps your blank chart with a coral seal. "Win my harbour, if you can read it."',
+    signature: { name: 'Tidebound', text: 'First Wave card each round +1 power.' } },
   { name: 'Brother Anselm', role: 'Keeper of the Highland Chart', suit: 'bloom',
     hue: '#2fa8a0', deep: '#0f423e', taunt: 'The high paths are not for hurried feet. Walk them again.',
-    intro: 'Anselm unrolls a chart that smells of rain. "The highlands test patience, not power."' },
+    intro: 'Anselm unrolls a chart that smells of rain. "The highlands test patience, not power."',
+    signature: { name: 'Rooted Patience', text: 'His first Bloom card each round anchors.' } },
   { name: 'Grand Cartographer Vesper', role: 'Keeper of the Observatory Chart', suit: 'comet',
     hue: '#7d6bc4', deep: '#2e2654', taunt: 'I filed your defeat between the stars. It is catalogued now.',
-    intro: 'Vesper dims the lamps. "Three charts make an atlas. You shall not finish yours."' },
+    intro: 'Vesper dims the lamps. "Three charts make an atlas. You shall not finish yours."',
+    signature: { name: 'Starfall Edict', text: 'Comet Surge strikes for +3.' } },
 ];
 
 export function mulberry32(seed) {
@@ -50,7 +54,7 @@ function shuffleInPlace(deck, rng) {
 }
 
 function newSide(life, rng, bonusDefIds = []) {
-  // Drafted charts join the standard 24, so a campaign deck grows
+  // Drafted charts join the sampled 24, so a campaign deck grows
   // by one card for every keeper already beaten.
   const deck = buildDeck(rng);
   for (const defId of bonusDefIds) {
@@ -63,7 +67,7 @@ function newSide(life, rng, bonusDefIds = []) {
   };
 }
 
-export function createMatch({ difficulty = 'cartographer', oppIndex = 0, chartsWon = 0, bonusCards = [], seed = (Math.random() * 2 ** 31) | 0 } = {}) {
+export function createMatch({ difficulty = 'cartographer', oppIndex = 0, chartsWon = 0, bonusCards = [], relics = [], seed = (Math.random() * 2 ** 31) | 0 } = {}) {
   const diff = DIFFICULTIES[difficulty];
   const rng = mulberry32(seed);
   const G = {
@@ -73,16 +77,22 @@ export function createMatch({ difficulty = 'cartographer', oppIndex = 0, chartsW
     player: newSide(diff.playerLife, rng, bonusCards),
     opp: newSide(diff.oppLife, rng),
     bonusCards: [...bonusCards],
+    relics: [...relics],
     mulliganUsed: false,
+    signatureUsedThisRound: false, // Mira's Tidebound, once per round
     lanes: LANES.map(l => ({ ...l, player: [], opp: [] })),
     log: [], selected: null, banner: null,
-    stats: { dealt: 0, taken: 0, played: 0, lanesWon: 0, lanesLost: 0, healed: 0, triads: 0, pairs: 0 },
+    stats: { dealt: 0, taken: 0, played: 0, lanesWon: 0, lanesLost: 0, healed: 0, triads: 0, pairs: 0, counters: 0 },
     rng,
   };
+  // Relics that bend the opening position do so before the first draw.
+  if (hasRelic(G, 'brass-inkwell')) { G.player.ink += 1; G.player.inkMax += 1; }
+  if (hasRelic(G, 'wardstone')) G.player.shield += 2;
   drawCards(G, 'player', 5);
   drawCards(G, 'opp', 5);
   pushLog(G, `<b>${G.opponent.name}</b> takes the far side of the table.`, '');
-  pushLog(G, `Round 1 — you hold <b>3 ink</b>. Play cards into the three lanes.`, '');
+  pushLog(G, `Signature — <b>${G.opponent.signature.name}</b>: ${G.opponent.signature.text}`, 'bad');
+  pushLog(G, `Round 1 — you hold <b>${G.player.ink} ink</b>. Play cards into the three lanes.`, '');
   return G;
 }
 
@@ -113,18 +123,73 @@ export function drawCards(G, side, n) {
   return drawn;
 }
 
-/** Power of one card in context: base + resonance (+1) + surge (+2 if behind). */
-export function cardPower(G, laneIdx, side, inst, { withSurge = true } = {}) {
+/**
+ * Every standing bonus on one card, itemised for the UI chips and
+ * summed by cardPower — one source of truth, so what the card shows
+ * is exactly what the lane reads:
+ *  - resonance: +1 (+2 with the Lens) beside a same-suit lane-mate
+ *  - counter:   +1 (+2 with the Compass) when the far side of the
+ *               lane holds the suit this card's suit beats on the wheel
+ *  - echo:      +1 per other allied card anywhere on the table, max +3
+ *  - signature: Mira's Tidebound +1, banked on the instance at play time
+ * Surge and Sap are conditional on the whole lane, so cardPower adds
+ * those separately; `sapped` here only reports the −2 is landing.
+ */
+export function cardBonuses(G, laneIdx, side, inst, { withSap = true } = {}) {
   const def = CARDS[inst.defId];
-  let p = def.power;
+  const foe = side === 'player' ? 'opp' : 'player';
   const mates = G.lanes[laneIdx][side];
-  if (mates.filter(m => CARDS[m.defId].suit === def.suit).length >= 2) p += 1;
+  const foes = G.lanes[laneIdx][foe];
+  const resonance = mates.filter(m => CARDS[m.defId].suit === def.suit).length >= 2
+    ? (side === 'player' && hasRelic(G, 'cartographers-lens') ? 2 : 1) : 0;
+  const counter = foes.some(m => CARDS[m.defId].suit === COUNTERS[def.suit])
+    ? (side === 'player' && hasRelic(G, 'counter-compass') ? 2 : 1) : 0;
+  const alliesInPlay = G.lanes.reduce((n, lane) => n + lane[side].length, 0);
+  const echo = def.ability === 'echo' ? Math.min(3, Math.max(0, alliesInPlay - 1)) : 0;
+  const signature = inst.sigBonus || 0;
+  const sapped = withSap && isSapTarget(G, laneIdx, side, inst);
+  return { resonance, counter, echo, signature, sapped };
+}
+
+/**
+ * Sap: while a Sap card stands in a lane, the strongest card across
+ * from it loses 2 power. "Strongest" is read before Sap itself (and
+ * before Surge) so the target never flickers; ties break to the
+ * earliest-played card. Multiple Saps do not stack.
+ */
+export function isSapTarget(G, laneIdx, side, inst) {
+  const foe = side === 'player' ? 'opp' : 'player';
+  if (!G.lanes[laneIdx][foe].some(m => CARDS[m.defId].ability === 'sap')) return false;
+  let strongest = null, best = -Infinity;
+  for (const m of G.lanes[laneIdx][side]) {
+    const p = cardPower(G, laneIdx, side, m, { withSurge: false, withSap: false });
+    if (p > best) { best = p; strongest = m; }
+  }
+  return strongest === inst;
+}
+
+/** Surge size: Vesper's Starfall Edict makes his Comet Surge +3. */
+export function surgeAmount(G, side, def) {
+  return side === 'opp' && G.oppIndex === 2 && def.suit === 'comet' ? 3 : 2;
+}
+
+/** Power of one card in context: base + standing bonuses − Sap + Surge. */
+export function cardPower(G, laneIdx, side, inst, { withSurge = true, withSap = true } = {}) {
+  const def = CARDS[inst.defId];
+  const b = cardBonuses(G, laneIdx, side, inst, { withSap });
+  let p = def.power + b.resonance + b.counter + b.echo + b.signature;
+  if (withSap && b.sapped) p -= 2;
   if (withSurge && def.ability === 'surge') {
     const mine = lanePower(G, laneIdx, side, { withSurge: false });
     const theirs = lanePower(G, laneIdx, side === 'player' ? 'opp' : 'player', { withSurge: false });
-    if (mine < theirs) p += 2;
+    if (mine < theirs) p += surgeAmount(G, side, def);
   }
-  return p;
+  return Math.max(0, p);
+}
+
+/** True when this card is currently cashing the counter wheel. */
+export function counterActive(G, laneIdx, side, inst) {
+  return cardBonuses(G, laneIdx, side, inst).counter > 0;
 }
 
 export function lanePower(G, laneIdx, side, opts) {
@@ -153,10 +218,36 @@ export function playCard(G, side, uid, laneIdx) {
   S.ink -= def.cost;
   inst.fresh = true;
   inst.anchored = false;
+  // Mira's Tidebound: her first Wave card each round banks +1 power.
+  // Recomputed on every real play, so AI planning clones (which share
+  // instances) can never leak a phantom bonus into the true game.
+  inst.sigBonus = 0;
+  if (side === 'opp' && G.oppIndex === 0 && def.suit === 'wave' && !G.signatureUsedThisRound) {
+    inst.sigBonus = 1;
+    G.signatureUsedThisRound = true;
+  }
   G.lanes[laneIdx][side].push(inst);
   const who = side === 'player' ? 'You play' : `${G.opponent.name.split(' ')[0]} plays`;
   pushLog(G, `${who} <b>${def.name}</b> (${def.power}) into the ${G.lanes[laneIdx].name}.`, side === 'player' ? 'good' : 'bad');
   const events = [{ type: 'play', side, lane: laneIdx, def }];
+  if (inst.sigBonus > 0) {
+    pushLog(G, `<b>Tidebound</b> — Mira's first Wave chart rides the swell: <b>+1 power</b>.`, 'bad');
+    events.push({ type: 'signature', side, name: 'Tidebound' });
+  }
+  if (side === 'opp' && G.oppIndex === 2 && def.suit === 'comet' && def.ability === 'surge') {
+    pushLog(G, `<b>Starfall Edict</b> — Vesper's Comet Surge will strike for <b>+3</b>.`, 'bad');
+    events.push({ type: 'signature', side, name: 'Starfall Edict' });
+  }
+  const bonuses = cardBonuses(G, laneIdx, side, inst);
+  if (bonuses.counter > 0) {
+    if (side === 'player') G.stats.counters++;
+    pushLog(G, `Counter — ${def.suit} ${COUNTER_VERBS[def.suit]} ${COUNTERS[def.suit]}: <b>+${bonuses.counter} power</b>.`, side === 'player' ? 'good' : 'bad');
+    events.push({ type: 'counter', side, lane: laneIdx, amount: bonuses.counter });
+  }
+  if (def.ability === 'sap') {
+    pushLog(G, `<b>Sap</b> — the strongest chart across the ${G.lanes[laneIdx].name} wilts: <b>−2 power</b>.`, side === 'player' ? 'good' : 'bad');
+    events.push({ type: 'sap', side, lane: laneIdx });
+  }
   if (def.ability === 'ward') {
     S.shield += 3;
     pushLog(G, `${side === 'player' ? 'Your' : 'Their'} ward rises: <span class="heal">+3 shield</span>.`, '');
@@ -220,11 +311,12 @@ export function applyLaneCombos(G, laneResults) {
   const wins = laneResults.filter(r => r && r.result === 'win').length;
   const losses = laneResults.filter(r => r && r.result === 'lose').length;
   if (wins >= 2 && losses === 0) {
-    const { absorbed, through } = dealDamage(G, 'opp', 3);
+    const bonus = 3 + (hasRelic(G, 'triad-seal') ? 2 : 0);
+    const { absorbed, through } = dealDamage(G, 'opp', bonus);
     G.stats.dealt += through;
     G.stats.triads++;
-    pushLog(G, `<b>Triad!</b> ${wins === 3 ? 'All three lanes are yours' : 'Two lanes won, none lost'} — <span class="dmg">${through} bonus damage</span>${absorbed ? ` (${absorbed} warded)` : ''}.`, 'good');
-    return { type: 'triad', damage: through, absorbed, target: 'opp' };
+    pushLog(G, `<b>Triad!</b> ${wins === 3 ? 'All three lanes are yours' : 'Two lanes won, none lost'} — <span class="dmg">${through} bonus damage</span>${hasRelic(G, 'triad-seal') ? ' (Triad Seal +2)' : ''}${absorbed ? ` (${absorbed} warded)` : ''}.`, 'good');
+    return { type: 'triad', damage: through, bonus, absorbed, target: 'opp' };
   }
   if (wins === 2) {
     const drawn = drawCards(G, 'player', 1);
@@ -252,37 +344,64 @@ export function mulligan(G) {
   shuffleInPlace(G.player.deck, G.rng);
   G.mulliganUsed = true;
   G.selected = null;
-  drawCards(G, 'player', sentBack.length);
-  pushLog(G, `You mulligan — ${sentBack.length} charts go back, ${G.player.hand.length} fresh ones come up.`, '');
+  // The Wide Chart Table relic deals one extra chart off the mulligan.
+  drawCards(G, 'player', sentBack.length + (hasRelic(G, 'wide-chart-table') ? 1 : 0));
+  pushLog(G, `You mulligan — ${sentBack.length} charts go back, ${G.player.hand.length} fresh ones come up${hasRelic(G, 'wide-chart-table') ? ' (Wide Chart Table +1)' : ''}.`, '');
   return true;
 }
 
-/** After all lanes resolve: discard spent cards (anchors hold once), advance the round. */
+/**
+ * After all lanes resolve: discard spent cards (Anchor cards hold
+ * once — and so do Anselm's Bloom cards, Rooted Patience), then
+ * advance the round and pay the start-of-round relics.
+ */
 export function finishRound(G) {
+  let anselmRooted = 0;
   for (const lane of G.lanes) {
     for (const side of ['player', 'opp']) {
       const staying = [];
       for (const inst of lane[side]) {
         const def = CARDS[inst.defId];
-        if (def.ability === 'anchor' && !inst.anchored) {
+        // Rooted Patience roots one Bloom chart a round — the first
+        // that would otherwise leave — on top of natural Anchors.
+        const rootedByAnselm = side === 'opp' && G.oppIndex === 1 && def.suit === 'bloom' &&
+          def.ability !== 'anchor' && anselmRooted === 0;
+        if ((def.ability === 'anchor' || rootedByAnselm) && !inst.anchored) {
           inst.anchored = true;
+          if (rootedByAnselm) anselmRooted++;
           staying.push(inst);
         } else {
           inst.anchored = false;
+          inst.sigBonus = 0;
           G[side].discard.push(inst);
         }
       }
       lane[side] = staying;
     }
   }
+  if (anselmRooted > 0) {
+    pushLog(G, '<b>Rooted Patience</b> — Anselm\'s Bloom chart roots in place for another round.', 'bad');
+  }
   const end = checkEnd(G);
   if (end) return end;
   G.round++;
+  G.signatureUsedThisRound = false;
   for (const side of ['player', 'opp']) {
     const S = G[side];
     S.inkMax = Math.min(8, S.inkMax + 1);
     S.ink = S.inkMax;
-    drawCards(G, side, 2);
+    const extraDraw = side === 'player' && hasRelic(G, 'surveyors-satchel') ? 1 : 0;
+    drawCards(G, side, 2 + extraDraw);
+  }
+  if (hasRelic(G, 'wardstone')) {
+    G.player.shield += 2;
+    pushLog(G, '<b>Wardstone</b> — <span class="heal">+2 shield</span> for the new round.', 'good');
+  }
+  if (hasRelic(G, 'second-wind-flask') && G.player.life < G.player.maxLife) {
+    const healed = Math.min(2, G.player.maxLife - G.player.life);
+    G.player.life += healed;
+    G.stats.healed += healed;
+    pushLog(G, `<b>Second Wind Flask</b> — restore <span class="heal">${healed} life</span>.`, 'good');
   }
   G.phase = 'play';
   G.selected = null;

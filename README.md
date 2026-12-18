@@ -12,31 +12,51 @@ three duels to bind it.
 
 ## How to play
 
-- Each duelist starts at 24 life with a 24-card deck and a 5-card hand.
+- Each duelist starts at 24 life with a 5-card hand and a 24-card deck
+  dealt from the 32-card catalogue (six of the eight charts of every
+  suit, sampled fresh each duel).
 - **Ink** is your energy: 3 on round one, +1 maximum each round up to 8,
-  refilled every round. Cards cost 1–6 ink and carry 2–9 power.
+  refilled every round. Cards cost 1–6 ink and carry 1–9 power, each
+  with its own drawn scene — comet over rooftops, clockwork leviathan,
+  rooted giant, siren on the rocks.
 - Play cards into the three lanes — **Harbour**, **Highlands**,
   **Observatory** — then end your turn. The keeper answers, and every lane
   is read: the stronger side deals the power difference as damage.
-- **Suit resonance:** two or more cards of one suit (Comet, Gear, Bloom,
-  Wave) in the same lane each gain +1 power.
+- **Counter wheel:** Comet boils Wave, Wave rusts Gear, Gear saws Bloom,
+  Bloom roots Comet. A card gains +1 power when the opposing side of its
+  lane holds the suit it beats — the legend sits above the lanes and the
+  bonus is chipped on the card itself.
+- **Suit resonance:** two or more cards of one suit in the same lane each
+  gain +1 power. Resonance and Counter stack.
 - **Lane combos:** sweep the table unbeaten in one round — win two
   lanes, lose none, all three is best — for a **Triad** (+3 bonus
   damage); win two but drop the third for a **Charted Pair** (draw a card).
 - **Abilities:** Surge (+2 while its lane is behind), Ward (+3 shield),
   Siphon (heal 2), Chart (draw a card), Anchor (holds its lane an extra
-  round). 24 distinct cards, six per suit.
-- **Draft rewards:** beat a keeper and draft one of three offered charts
-  into your deck — it stays there for every duel still to come, so the
-  deck you face Vesper with is partly of your own making.
+  round), Sap (the strongest opposing card in its lane loses 2 power),
+  Echo (+1 per other allied card in play, max +3). 32 distinct cards,
+  eight per suit.
+- **Keeper signatures:** each keeper fights by a named passive power,
+  chipped under their portrait — Mira's **Tidebound** (first Wave card
+  each round +1), Anselm's **Rooted Patience** (first Bloom card each
+  round anchors), Vesper's **Starfall Edict** (Comet Surge strikes +3).
+- **Draft + relics:** beat a keeper and, on the win screen itself, draft
+  one of three charts into your deck *and* claim one of three relics for
+  the campaign — Brass Inkwell (+1 starting ink), Triad Seal (Triad +2
+  damage), Wide Chart Table (mulligan draws six), Wardstone (+2 shield a
+  round), Cartographer's Lens (resonance +2), Second Wind Flask (heal 2
+  a round), Counter Compass (counter +2), Surveyor's Satchel (draw +1 a
+  round). Both stay with you for every duel still to come.
 - **Mulligan:** once, before your first play, send the opening hand back
   and draw five fresh charts (`X` or the button by End Turn).
 - **Keeper intent:** the chip under the keeper's life bar telegraphs the
   lane and suit their hand leans toward — shore it up, or bait it.
+- **Codex:** `H` (or the title-screen button) opens the full codex —
+  counter wheel, abilities, relics, signatures and controls.
 - Three difficulties (Apprentice / Cartographer / Grand Cartographer)
   change keeper life and how sharply they plan.
 - Controls: click a card then a lane, or `1`–`8` to select and `Q`/`W`/`E`
-  to play; `X` mulligan, `Space` ends the turn, `H` help, `P`/`Esc`
+  to play; `X` mulligan, `Space` ends the turn, `H` codex, `P`/`Esc`
   pause, `M` sound.
 
 ## How it is built
@@ -45,22 +65,32 @@ Plain static files, no build step, no network, no libraries — open
 `game/index.html` in a desktop browser (or serve the folder) and play
 offline. The code is small ES modules under `game/src/`:
 
-- `cards.js` — the 24-card catalogue, four suits, drawn SVG glyphs.
-- `state.js` — pure match rules (ink, lanes, resonance, Triad/Pair lane
-  combos, mulligan, resolution); no DOM, so it also runs headless
-  under Node for auto-play tests.
+- `cards.js` — the 32-card catalogue, four suits, the counter wheel, and
+  a unique procedural SVG scene per card (`cardArtScene`).
+- `state.js` — pure match rules (ink, lanes, resonance, counter wheel,
+  Sap/Echo, keeper signatures, relic effects, Triad/Pair combos,
+  mulligan, resolution); `cardBonuses` itemises every bonus the UI
+  chips show. No DOM, so it also runs headless under Node.
+- `relics.js` — the eight campaign relics, their medallion glyphs and
+  the `hasRelic` check the rules consult.
 - `ai.js` — the keepers plan each turn by greedy lane-swing search on a
-  cloned state; difficulty sets how ruthless the search is, and
+  cloned state (the evaluator prices counter, Sap, Echo, anchors and
+  signatures); difficulty sets how ruthless the search is, and
   `keeperIntent` derives the telegraphed tell from their hand.
-- `draft.js` — the between-duels draft: three offered charts after each
-  keeper falls, banked into the campaign deck for the duels ahead.
-- `render.js` — title (with its fanned opening hand), table, draft,
-  help and end screens as HTML from state.
+- `draft.js` — the between-duels reward: three offered charts and three
+  offered relics after each keeper falls, banked into the campaign.
+- `render.js` — title (fanned opening hand + counter legend), table
+  (legend, signature/intent chips, relic tray, combo ribbon), the
+  codex overlay, reward picker and end screens as HTML from state.
 - `sound.js` — synthesised WebAudio cues; no audio files.
 - `tableau.js` — deterministic staged scenes for screenshots
-  (`?shot=table|title|win|loss|draft`).
-- `boot.js` — input, turn sequencing, campaign/draft flow, banners and
-  damage floaters.
+  (`?shot=table|title|win|loss|draft|codex`).
+- `boot.js` — input, turn sequencing, campaign/draft flow, banners,
+  combo ribbon and damage floaters.
+- `tests/autoplay.mjs` — headless Node tests: unit checks for the
+  counter wheel, Sap, Echo, signatures and relics, plus AI-vs-AI
+  auto-play across difficulties asserting every duel terminates with
+  sane win rates (`node tests/autoplay.mjs`).
 
 `main.ts` (from the make.fun kit) copies `game/` and `screenshots/` to the
 output directory and writes `dossier.json` with the vendored library in

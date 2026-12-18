@@ -4,7 +4,8 @@
 import { CARDS } from './cards.js';
 import { applyLaneCombos, checkEnd, createMatch, finishRound, mulligan, playCard, resolveLane } from './state.js';
 import { planKeeperTurn } from './ai.js';
-import { applyDraftPick, draftChoicesFor } from './draft.js';
+import { applyDraftPick, applyRelicPick, draftChoicesFor, relicChoicesFor } from './draft.js';
+import { RELICS } from './relics.js';
 import { draftHTML, endHTML, tableHTML, titleHTML } from './render.js';
 import { isMuted, setMuted, sfx } from './sound.js';
 import { stageShot } from './tableau.js';
@@ -15,9 +16,14 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 let screen = 'title';
 let G = null;
-// Campaign state lives here between duels: charts claimed and the
-// cards drafted after each keeper, which ride into the next deck.
-const ui = { difficulty: 'cartographer', chartsWon: 0, bonusCards: [], draftChoices: null, help: false, banner: null, laneFlash: null };
+// Campaign state lives here between duels: charts claimed, the cards
+// drafted and the relics claimed after each keeper, all of which
+// ride into the next duel.
+const ui = {
+  difficulty: 'cartographer', chartsWon: 0, bonusCards: [], relics: [],
+  draftChoices: null, relicChoices: null, draftCard: null, draftRelic: null,
+  help: false, banner: null, ribbon: null, laneFlash: null, floaters: null,
+};
 let busy = false; // true while the keeper plays or lanes resolve
 
 function fitStage() {
@@ -74,11 +80,22 @@ function reactToEvents(events) {
     else if (ev.type === 'shield') { sfx.shield(); floater(ev.side === 'player' ? 'player-box' : 'opp-box', '+3 shield', 'shield'); }
     else if (ev.type === 'heal' && ev.amount > 0) { sfx.heal(); floater(ev.side === 'player' ? 'player-box' : 'opp-box', `+${ev.amount}`, 'heal'); }
     else if (ev.type === 'draw') sfx.draw();
+    else if (ev.type === 'counter') {
+      sfx.select();
+      floater(ev.side === 'player' ? 'player-box' : 'opp-box', `Counter +${ev.amount}`, 'counter');
+    } else if (ev.type === 'signature') {
+      sfx.banner();
+      floater('opp-box', ev.name, 'signature');
+    } else if (ev.type === 'sap') {
+      floater(ev.side === 'player' ? 'opp-box' : 'player-box', 'Sapped −2', 'dmg');
+    }
   }
 }
 
 async function startMatch(oppIndex) {
-  G = createMatch({ difficulty: ui.difficulty, oppIndex, chartsWon: ui.chartsWon, bonusCards: ui.bonusCards });
+  ui.ribbon = null;
+  ui.floaters = null;
+  G = createMatch({ difficulty: ui.difficulty, oppIndex, chartsWon: ui.chartsWon, bonusCards: ui.bonusCards, relics: ui.relics });
   screen = 'table';
   busy = true;
   render();
@@ -136,20 +153,35 @@ async function endTurn() {
     render();
   }
   // Lane combos land after the reading: a Triad sweep or a Pair draw.
+  // The ribbon keeps the combo named on the table after the banner fades.
   const combo = applyLaneCombos(G, laneResults);
   if (combo && combo.type === 'triad') {
+    ui.ribbon = `✦ TRIAD! The table swept unbeaten — ${combo.bonus} bonus damage ✦`;
     render();
     if (combo.damage > 0) floater('opp-box', `−${combo.damage}`, 'dmg');
-    await showBanner('Triad!', 'The table swept unbeaten — 3 bonus damage', 1400);
+    await showBanner('Triad!', `The table swept unbeaten — ${combo.bonus} bonus damage`, 1400);
   } else if (combo && combo.type === 'pair') {
+    ui.ribbon = '✦ Charted Pair — two lanes claimed, draw a card ✦';
     render();
     sfx.draw();
     await showBanner('Charted Pair', 'Two lanes claimed — draw a card', 1200);
+  } else {
+    ui.ribbon = null;
   }
   const end = finishRound(G);
   if (end) {
     G.phase = 'over';
-    if (end === 'win') ui.chartsWon = Math.max(ui.chartsWon, G.oppIndex + 1);
+    if (end === 'win') {
+      ui.chartsWon = Math.max(ui.chartsWon, G.oppIndex + 1);
+      // The reward draft is offered on the win screen itself: three
+      // charts for the deck, three relics for the campaign.
+      if (G.oppIndex < 2) {
+        ui.draftChoices = draftChoicesFor(G.oppIndex, G.rng);
+        ui.relicChoices = relicChoicesFor(ui.relics, G.rng);
+        ui.draftCard = null;
+        ui.draftRelic = null;
+      }
+    }
     G.chartsWon = ui.chartsWon;
     G.screen = end;
     screen = end;
@@ -188,24 +220,55 @@ const actions = {
   'mute': () => { setMuted(!isMuted()); render(); if (!isMuted()) sfx.click(); },
   'help': () => { ui.help = true; sfx.click(); render(); },
   'close-help': () => { ui.help = false; sfx.click(); render(); },
-  // Claiming chart one or two earns a draft before the next keeper.
-  'next': () => {
-    sfx.click();
-    ui.draftChoices = draftChoicesFor(G.oppIndex, G.rng);
-    screen = 'draft';
-    render();
-    announce('Draft one of three charts into your deck.');
-  },
+  // Claiming chart one or two earns a reward draft — one chart for
+  // the deck and one relic for the campaign — before the next keeper.
+  // Picks are selections first; 'next' banks both and starts the duel.
   'draft-pick': el => {
-    const banked = applyDraftPick(ui, el.dataset.value);
-    if (!banked) { sfx.click(); return; }
+    if (!ui.draftChoices || !ui.draftChoices.includes(el.dataset.value)) { sfx.click(); return; }
+    ui.draftCard = el.dataset.value;
+    sfx.select();
+    render();
+    announce(`${CARDS[ui.draftCard].name} chosen for your deck. Now claim a relic.`);
+  },
+  'relic-pick': el => {
+    if (!ui.relicChoices || !ui.relicChoices.includes(el.dataset.value)) { sfx.click(); return; }
+    ui.draftRelic = el.dataset.value;
+    sfx.select();
+    render();
+    announce(`${RELICS[ui.draftRelic].name} claimed. ${RELICS[ui.draftRelic].text}`);
+  },
+  'next': () => {
+    if (!ui.draftCard || !ui.draftRelic) {
+      // No reward staged yet (e.g. arriving from an older save path):
+      // stage the offer on the draft screen rather than skipping it.
+      if (!ui.draftChoices) {
+        ui.draftChoices = draftChoicesFor(G.oppIndex, G.rng);
+        ui.relicChoices = relicChoicesFor(ui.relics, G.rng);
+        screen = 'draft';
+        render();
+        announce('Draft one chart and claim one relic.');
+      } else {
+        sfx.click();
+        announce('Pick one chart and one relic first.');
+      }
+      return;
+    }
+    const bankedCard = applyDraftPick(ui, ui.draftCard);
+    const bankedRelic = applyRelicPick(ui, ui.draftRelic);
     sfx.win();
     ui.draftChoices = null;
-    announce(`${banked.name} joins your deck.`);
+    ui.relicChoices = null;
+    ui.draftCard = null;
+    ui.draftRelic = null;
+    announce(`${bankedCard.name} joins your deck. ${bankedRelic.name} claimed.`);
     startMatch(Math.min(G.oppIndex + 1, 2));
   },
   'rematch': () => { sfx.click(); startMatch(G.oppIndex); },
-  'restart': () => { ui.chartsWon = 0; ui.bonusCards = []; ui.draftChoices = null; sfx.click(); startMatch(0); },
+  'restart': () => {
+    ui.chartsWon = 0; ui.bonusCards = []; ui.relics = [];
+    ui.draftChoices = null; ui.relicChoices = null; ui.draftCard = null; ui.draftRelic = null;
+    sfx.click(); startMatch(0);
+  },
   'title': () => { screen = 'title'; sfx.click(); render(); },
 };
 
@@ -231,14 +294,15 @@ window.addEventListener('keydown', event => {
     if (key === 'enter' || key === ' ') { event.preventDefault(); actions.start(); }
     return;
   }
-  if (screen === 'win' || screen === 'loss') {
-    if (key === 'r') actions.rematch();
-    else if (key === 'n' && screen === 'win' && G.oppIndex < 2) actions.next();
-    return;
-  }
-  if (screen === 'draft') {
-    const pick = ui.draftChoices && ui.draftChoices[Number(key) - 1];
-    if (pick) actions['draft-pick']({ dataset: { value: pick } });
+  if (screen === 'win' || screen === 'loss' || screen === 'draft') {
+    // Reward draft keys: 1–3 pick a chart, 4–6 claim a relic.
+    const n = Number(key);
+    if (n >= 1 && n <= 3 && ui.draftChoices && ui.draftChoices[n - 1]) {
+      actions['draft-pick']({ dataset: { value: ui.draftChoices[n - 1] } });
+    } else if (n >= 4 && n <= 6 && ui.relicChoices && ui.relicChoices[n - 4]) {
+      actions['relic-pick']({ dataset: { value: ui.relicChoices[n - 4] } });
+    } else if (key === 'r' && screen !== 'draft') actions.rematch();
+    else if ((key === 'n' || key === 'enter') && screen !== 'loss' && G.oppIndex < 2) actions.next();
     return;
   }
   if (!G || busy) return;
