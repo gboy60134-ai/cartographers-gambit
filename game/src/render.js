@@ -2,8 +2,10 @@
 // Cards are parchment with a suit-coloured art panel and a drawn glyph;
 // portraits are small SVG medallions, one per keeper.
 
-import { ABILITIES, CARDS, SUITS, contourBackdrop, inkDrop, suitGlyph } from './cards.js';
-import { DIFFICULTIES, OPPONENTS, cardPower, laneHasResonance, lanePower } from './state.js';
+import { ABILITIES, CARDS, SUITS, contourBackdrop, inkDrop, makeInstance, suitGlyph } from './cards.js';
+import { DIFFICULTIES, OPPONENTS, canMulligan, cardPower, laneHasResonance, lanePower } from './state.js';
+import { keeperIntent } from './ai.js';
+import { draftBlurb } from './draft.js';
 import { isMuted } from './sound.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -81,8 +83,13 @@ function inkPips(side) {
 
 /* ---------------- title ---------------- */
 export function titleHTML(ui) {
-  const suits = Object.entries(SUITS).map(([id, s]) =>
-    `<div class="title-suit" style="color:${s.glow}">${suitGlyph(id, 52, s.colour)}<span>${s.name}</span></div>`).join('');
+  // A fanned opening hand, dealt face-up on the title screen itself:
+  // five real charts, one per suit plus the brass meridian, so the
+  // game reads as a card game before a single duel starts.
+  const fanIds = ['ninth-comet', 'verdant-atlas', 'brass-meridian', 'drowning-chart', 'clockwork-levi'];
+  const fan = fanIds.map((id, i) =>
+    `<div class="title-fan-slot" style="--tilt:${(i - 2) * 7}deg;--lift:${Math.abs(i - 2) * 10}px;z-index:${i === 2 ? 5 : 3 - Math.abs(i - 2)}">${
+      cardHTML(makeInstance(id), { size: 'hand', extraClass: 'title-card' })}</div>`).join('');
   const diffs = Object.entries(DIFFICULTIES).map(([id, d]) => `
     <button class="diff-card ${ui.difficulty === id ? 'sel' : ''}" data-action="difficulty" data-value="${id}">
       <h3>${d.label}</h3><p>${d.blurb}</p>
@@ -96,13 +103,13 @@ export function titleHTML(ui) {
     <h1 class="title-name">The Cartographer's<br><em>Gambit</em></h1>
     <div class="title-rule"><span>✦</span></div>
     <p class="title-sub">Three charted lanes. Three keepers who will not surrender their maps.
-      Spend ink, match suits for resonance, and out-chart them all to bind the atlas.</p>
-    <div class="title-suits">${suits}</div>
+      Spend ink, match suits for resonance, sweep lanes for Triads, and draft a new chart after every keeper you beat.</p>
+    <div class="title-fan">${fan}</div>
     <div class="diff-row">${diffs}</div>
     <button class="btn title-start" data-action="start">${ui.chartsWon > 0 ? 'Continue the Atlas' : 'Begin the Duel'}</button>
     <div class="campaign-strip">${ladder}</div>
     <div class="title-keys"><b>Click</b> a card, then a lane · <b>1–8</b> select · <b>Q W E</b> play to lane ·
-      <b>Space</b> end turn · <b>H</b> help · <b>M</b> sound</div>
+      <b>X</b> mulligan · <b>Space</b> end turn · <b>H</b> help · <b>M</b> sound</div>
   </div>`;
 }
 
@@ -123,7 +130,10 @@ function laneHTML(G, laneIdx, ui) {
     ? `<div class="lane-empty">${side === 'player' ? 'Your cards land here' : 'The keeper answers here'}</div>`
     : lane[side].map(inst => cardHTML(inst, {
         size: 'lane-card', power: cardPower(G, laneIdx, side, inst),
-        resonant: resSet.has(inst.uid), extraClass: inst.fresh ? 'deal-in' : '',
+        resonant: resSet.has(inst.uid),
+        // Your cards deal up from the hand; the keeper's flip face-up
+        // as they slide down from the far side of the table.
+        extraClass: inst.fresh ? (side === 'opp' ? 'keeper-in' : 'deal-in') : '',
       })).join('');
   const playable = G.phase === 'play' && G.selected !== null && lane.player.length < 4;
   const flash = ui.laneFlash && ui.laneFlash.lane === laneIdx ? ` flash-${ui.laneFlash.result}` : '';
@@ -141,6 +151,7 @@ function laneHTML(G, laneIdx, ui) {
 
 export function tableHTML(G, ui) {
   const opp = G.opponent;
+  const intent = keeperIntent(G);
   const oppBacks = G.opp.hand.map(() =>
     `<div class="card-back">${suitGlyph(opp.suit, 30, SUITS[opp.suit].glow)}</div>`).join('');
   const hand = G.player.hand.map((inst, i) => {
@@ -168,7 +179,8 @@ export function tableHTML(G, ui) {
       <div class="duelist" id="opp-box">
         <div class="medallion">${portrait(opp.suit, opp.deep, opp.hue)}</div>
         <div class="who"><h2>${esc(opp.name)}</h2><div class="role">${esc(opp.role)}</div>
-        ${lifeLine(G.opp, 'Opponent')}</div>
+        ${lifeLine(G.opp, 'Opponent')}
+        <div class="intent-chip" title="The keeper's tell: where their hand is heaviest">${suitGlyph(intent.suit || opp.suit, 14, SUITS[intent.suit || opp.suit].glow)}<span>Intent: ${esc(intent.text)}</span></div></div>
       </div>
       <div class="opp-hand" aria-label="Opponent hand, ${G.opp.hand.length} cards">${oppBacks}</div>
       <div class="top-meta">
@@ -197,6 +209,7 @@ export function tableHTML(G, ui) {
         <div class="deck-counts">Your deck <b>${G.player.deck.length}</b> · discard <b>${G.player.discard.length}</b><br>
           Keeper deck <b>${G.opp.deck.length}</b> · hand <b>${G.opp.hand.length}</b></div>
         <div class="phase-line">${phaseText}</div>
+        ${canMulligan(G) ? '<button class="btn ghost small mulligan-btn" data-action="mulligan" title="Send this hand back and draw five fresh charts (X)">Mulligan — redraw hand (X)</button>' : ''}
         <button class="btn end-turn" data-action="end-turn" ${G.phase !== 'play' ? 'disabled' : ''}>End Turn ⏎</button>
       </div>
     </footer>
@@ -214,55 +227,147 @@ export function helpHTML() {
       to 8) to play cards into the <b>Harbour</b>, <b>Highlands</b> and <b>Observatory</b> lanes.
       The keeper answers, then every lane is read: the stronger side deals the difference as damage.
       Reduce the keeper to 0 life before they do the same to you.</p>
-      <h3>Resonance &amp; abilities</h3>
+      <h3>Resonance, combos &amp; abilities</h3>
       <ul>
         <li><b>Resonance</b> — two or more cards of one suit in a lane each gain +1 power.</li>
+        <li><b>Triad</b> — sweep the table unbeaten (win two lanes, lose none; all three is best) for 3 bonus damage.
+            <b>Charted Pair</b> — win two lanes but drop the third, and draw a card.</li>
         <li><b>Surge</b> +2 while its lane is behind · <b>Ward</b> +3 shield · <b>Siphon</b> heal 2 ·
             <b>Chart</b> draw a card · <b>Anchor</b> holds the lane for one more round.</li>
       </ul>
+      <h3>Draft, mulligan &amp; the keeper's tell</h3>
+      <p>Beat a keeper and you <b>draft</b> one of three charts into your deck for the duels ahead.
+      Before your first play you may <b>mulligan</b> once — send the opening hand back for five fresh charts.
+      The <b>Intent</b> chip by the keeper's portrait names the lane their hand leans toward; shore it up, or bait it.</p>
       <h3>Controls</h3>
       <p><span class="kbd">Click</span> card then lane, or <span class="kbd">1</span>–<span class="kbd">8</span> select and
       <span class="kbd">Q</span><span class="kbd">W</span><span class="kbd">E</span> play.
-      <span class="kbd">Space</span> ends the turn, <span class="kbd">H</span> this help,
+      <span class="kbd">X</span> mulligan, <span class="kbd">Space</span> ends the turn, <span class="kbd">H</span> this help,
       <span class="kbd">P</span>/<span class="kbd">Esc</span> pause, <span class="kbd">M</span> sound.</p>
       <div class="panel-btns"><button class="btn" data-action="close-help">Back to the Table</button></div>
     </div>
   </div>`;
 }
 
+/* ---------------- draft screen ---------------- */
+export function draftHTML(G, ui) {
+  const next = OPPONENTS[Math.min(G.oppIndex + 1, 2)];
+  const offered = (ui.draftChoices || []).map((defId, i) => `
+    <button class="draft-pick" data-action="draft-pick" data-value="${defId}" style="--tilt:${(i - 1) * 4}deg">
+      ${cardHTML(makeInstance(defId), { size: 'hand', extraClass: 'draft-card' })}
+      <span class="draft-pick-label">Draft ${esc(CARDS[defId].name)}</span>
+    </button>`).join('');
+  return `${contourBackdrop()}
+  <div class="draft-wrap">
+    <div class="title-eyebrow">The keeper's toll</div>
+    <h1 class="draft-title">Draft a Chart for <em>Your Deck</em></h1>
+    <p class="end-sub">${esc(draftBlurb(G.oppIndex))}</p>
+    <div class="draft-row">${offered}</div>
+    <div class="next-keeper">
+      <div class="medallion">${portrait(next.suit, next.deep, next.hue, 60)}</div>
+      <div class="next-keeper-text">
+        <div class="role">Next at the table</div>
+        <h2>${esc(next.name)}</h2>
+        <p>${esc(next.intro)}</p>
+      </div>
+    </div>
+    <div class="title-keys"><b>1</b> <b>2</b> <b>3</b> or click to draft · the card joins your deck for every duel still to come</div>
+  </div>
+  ${ui.help ? helpHTML() : ''}`;
+}
+
 /* ---------------- end screens ---------------- */
+const CHART_FAN = [
+  ['drowning-chart', 'verdant-atlas', 'ninth-comet'],
+  ['harbour-siren', 'elder-rootkeep', 'starfall-scribe'],
+  ['coral-dread', 'mossbound-giant', 'meteor-ledger'],
+];
+
+function winFlourish() {
+  // Pure-CSS celebration: two expanding brass rings and a ring of
+  // sparks flung outward from the seal, staggered by index.
+  let sparks = '';
+  for (let i = 0; i < 18; i++) {
+    const angle = (i / 18) * Math.PI * 2;
+    const dist = 190 + (i % 3) * 46;
+    sparks += `<span class="spark" style="--dx:${Math.round(Math.cos(angle) * dist)}px;--dy:${Math.round(Math.sin(angle) * dist * 0.72)}px;animation-delay:${(i % 6) * 0.14}s"></span>`;
+  }
+  return `<div class="win-flourish" aria-hidden="true"><span class="ring r1"></span><span class="ring r2"></span>${sparks}</div>`;
+}
+
 export function endHTML(G, ui) {
   const won = G.screen === 'win';
   const opp = G.opponent;
   const atlasDone = won && G.oppIndex === 2;
+  const next = won && !atlasDone ? OPPONENTS[G.oppIndex + 1] : null;
   const accuracy = G.stats.lanesWon + G.stats.lanesLost > 0
     ? Math.round((G.stats.lanesWon / (G.stats.lanesWon + G.stats.lanesLost)) * 100) : 0;
   const title = atlasDone ? 'The Atlas Is <em>Bound</em>'
     : won ? 'Chart <em>Claimed</em>' : 'The Chart <em>Slips Away</em>';
   const sub = atlasDone
     ? 'Harbour, Highlands and Observatory — all three charts are yours. The map-room falls silent, then applauds with compass needles.'
-    : won ? `${opp.name} bows and surrenders the ${['Harbour', 'Highland', 'Observatory'][G.oppIndex]} chart. ${3 - G.chartsWon} still to win.`
+    : won ? `${opp.name} bows and surrenders the ${['Harbour', 'Highland', 'Observatory'][G.oppIndex]} chart. ${3 - G.chartsWon} still to win — and a draft pick waits before the next duel.`
     : `“${opp.taunt}” — ${opp.name}`;
   const stats = [
     [G.chartsWon + ' / 3', 'Charts claimed'],
     [G.round, 'Rounds duelled'],
     [G.stats.dealt, 'Damage dealt'],
     [accuracy + '%', 'Lanes won'],
-    [G.stats.played, 'Cards played'],
+    [G.stats.triads || 0, 'Triads swept'],
+    [G.stats.pairs || 0, 'Charted Pairs'],
   ].map(([v, k]) => `<div class="stat-box"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('');
+  // The claimed chart, fanned: three charts of the beaten keeper's
+  // waters on a win; on a loss the same fan sits dimmed under the
+  // keeper who kept it.
+  const fan = CHART_FAN[G.oppIndex].map((id, i) =>
+    `<div class="end-fan-slot" style="--tilt:${(i - 1) * 9}deg;--lift:${Math.abs(i - 1) * 12}px;z-index:${i === 1 ? 4 : 2}">${
+      cardHTML(makeInstance(id), { size: 'hand', extraClass: won ? 'end-card' : 'end-card dimmed' })}</div>`).join('');
+  const sidePanel = next
+    ? `<div class="next-keeper">
+        <div class="medallion">${portrait(next.suit, next.deep, next.hue, 60)}</div>
+        <div class="next-keeper-text">
+          <div class="role">Next at the table — after your draft</div>
+          <h2>${esc(next.name)}</h2>
+          <p>${esc(next.role)}. Draft one of three charts into your deck, then face them.</p>
+        </div>
+      </div>`
+    : won
+      ? `<div class="next-keeper atlas-note">
+          <div class="medallion">${playerPortrait(60)}</div>
+          <div class="next-keeper-text">
+            <div class="role">Atlas binder</div>
+            <h2>You, the Challenger</h2>
+            <p>Three keepers beaten${ui.bonusCards && ui.bonusCards.length ? `, ${ui.bonusCards.length} drafted chart${ui.bonusCards.length > 1 ? 's' : ''} in the deck that did it` : ''}. Bind a new atlas whenever you are ready.</p>
+          </div>
+        </div>`
+      : `<div class="next-keeper">
+          <div class="medallion">${portrait(opp.suit, opp.deep, opp.hue, 60)}</div>
+          <div class="next-keeper-text">
+            <div class="role">Still holding the chart</div>
+            <h2>${esc(opp.name)}</h2>
+            <p>Watch the Intent chip, mulligan a weak opening, and sweep a Triad to turn the duel.</p>
+          </div>
+        </div>`;
   const buttons = won && !atlasDone
-    ? `<button class="btn" data-action="next">Next Keeper →</button><button class="btn ghost" data-action="rematch">Rematch</button>`
+    ? `<button class="btn" data-action="next">Draft, Then Next Keeper →</button><button class="btn ghost" data-action="rematch">Rematch</button>`
     : won
       ? `<button class="btn" data-action="restart">Bind a New Atlas</button><button class="btn ghost" data-action="title">Title Screen</button>`
       : `<button class="btn" data-action="rematch">Retry the Duel</button><button class="btn ghost" data-action="title">Title Screen</button>`;
   return `${contourBackdrop()}
   <div class="end-wrap">
-    <div class="end-seal" style="background:radial-gradient(circle at 50% 35%, ${opp.hue}, ${opp.deep})">
-      ${suitGlyph(opp.suit, 66, '#f4e8cf')}
+    ${won ? winFlourish() : ''}
+    <div class="end-head">
+      <div class="end-seal" style="background:radial-gradient(circle at 50% 35%, ${opp.hue}, ${opp.deep})">
+        ${suitGlyph(opp.suit, 66, '#f4e8cf')}
+      </div>
+      <div class="end-head-text">
+        <h1 class="end-title ${won ? '' : 'loss'}">${title}</h1>
+        <p class="end-sub">${esc(sub)}</p>
+      </div>
     </div>
-    <h1 class="end-title ${won ? '' : 'loss'}">${title}</h1>
-    <p class="end-sub">${esc(sub)}</p>
+    <div class="end-fan">${fan}</div>
     <div class="stat-grid">${stats}</div>
+    ${sidePanel}
     <div class="end-btns">${buttons}</div>
     <div class="title-keys"><b>R</b> rematch · <b>N</b> next keeper · <b>M</b> sound</div>
   </div>

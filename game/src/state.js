@@ -2,7 +2,7 @@
 // Pure logic — no DOM — so the same module drives the browser game
 // and the headless auto-play test under Node.
 
-import { CARDS, buildDeck } from './cards.js';
+import { CARDS, buildDeck, makeInstance } from './cards.js';
 
 export const LANES = [
   { id: 'harbour',     name: 'Harbour',     suit: 'wave',  motto: 'Where every chart begins' },
@@ -41,26 +41,42 @@ export function mulberry32(seed) {
   };
 }
 
-function newSide(life, rng) {
+function shuffleInPlace(deck, rng) {
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+}
+
+function newSide(life, rng, bonusDefIds = []) {
+  // Drafted charts join the standard 24, so a campaign deck grows
+  // by one card for every keeper already beaten.
+  const deck = buildDeck(rng);
+  for (const defId of bonusDefIds) {
+    if (CARDS[defId]) deck.push(makeInstance(defId));
+  }
   return {
     life, maxLife: life, shield: 0,
     ink: 3, inkMax: 3,
-    hand: [], deck: buildDeck(rng), discard: [],
+    hand: [], deck: shuffleInPlace(deck, rng), discard: [],
   };
 }
 
-export function createMatch({ difficulty = 'cartographer', oppIndex = 0, chartsWon = 0, seed = (Math.random() * 2 ** 31) | 0 } = {}) {
+export function createMatch({ difficulty = 'cartographer', oppIndex = 0, chartsWon = 0, bonusCards = [], seed = (Math.random() * 2 ** 31) | 0 } = {}) {
   const diff = DIFFICULTIES[difficulty];
   const rng = mulberry32(seed);
   const G = {
     screen: 'table', difficulty, oppIndex, chartsWon, seed,
     opponent: OPPONENTS[oppIndex],
     round: 1, phase: 'play', // play | ai | resolve | over
-    player: newSide(diff.playerLife, rng),
+    player: newSide(diff.playerLife, rng, bonusCards),
     opp: newSide(diff.oppLife, rng),
+    bonusCards: [...bonusCards],
+    mulliganUsed: false,
     lanes: LANES.map(l => ({ ...l, player: [], opp: [] })),
     log: [], selected: null, banner: null,
-    stats: { dealt: 0, taken: 0, played: 0, lanesWon: 0, lanesLost: 0, healed: 0 },
+    stats: { dealt: 0, taken: 0, played: 0, lanesWon: 0, lanesLost: 0, healed: 0, triads: 0, pairs: 0 },
     rng,
   };
   drawCards(G, 'player', 5);
@@ -189,6 +205,56 @@ export function resolveLane(G, laneIdx) {
   G.stats.taken += through; G.stats.lanesLost++;
   pushLog(G, `${G.opponent.name.split(' ')[0]} takes the ${lane.name} ${theirs}–${mine}: <span class="dmg">${through} damage</span>${absorbed ? ` (${absorbed} warded)` : ''}.`, 'bad');
   return { lane: laneIdx, result: 'lose', mine, theirs, damage: through, absorbed, target: 'player' };
+}
+
+/**
+ * Lane combos, read once every lane has resolved for the round.
+ * A Triad is an unbeaten sweep — win at least two lanes and lose
+ * none (taking all three outright is the purest form) — worth a flat
+ * 3 bonus damage on top of the lane differences. Winning exactly
+ * two while dropping the third is a Charted Pair, paid in card
+ * advantage instead. Returns a combo event for the banner/floater
+ * layer, or null when neither pattern lands.
+ */
+export function applyLaneCombos(G, laneResults) {
+  const wins = laneResults.filter(r => r && r.result === 'win').length;
+  const losses = laneResults.filter(r => r && r.result === 'lose').length;
+  if (wins >= 2 && losses === 0) {
+    const { absorbed, through } = dealDamage(G, 'opp', 3);
+    G.stats.dealt += through;
+    G.stats.triads++;
+    pushLog(G, `<b>Triad!</b> ${wins === 3 ? 'All three lanes are yours' : 'Two lanes won, none lost'} — <span class="dmg">${through} bonus damage</span>${absorbed ? ` (${absorbed} warded)` : ''}.`, 'good');
+    return { type: 'triad', damage: through, absorbed, target: 'opp' };
+  }
+  if (wins === 2) {
+    const drawn = drawCards(G, 'player', 1);
+    G.stats.pairs++;
+    pushLog(G, `<b>Charted Pair</b> — two lanes claimed, so you draw ${drawn === 1 ? 'a card' : 'nothing (hand full)'}.`, 'good');
+    return { type: 'pair', drawn };
+  }
+  return null;
+}
+
+/**
+ * The one free redraw: before anything is played in round one, the
+ * challenger may send the whole opening hand back and draw five
+ * fresh charts. Once per duel, never after a card hits a lane.
+ */
+export function canMulligan(G) {
+  return Boolean(G) && G.phase === 'play' && G.round === 1 &&
+    !G.mulliganUsed && G.stats.played === 0;
+}
+
+export function mulligan(G) {
+  if (!canMulligan(G)) return false;
+  const sentBack = G.player.hand.splice(0);
+  G.player.deck.push(...sentBack);
+  shuffleInPlace(G.player.deck, G.rng);
+  G.mulliganUsed = true;
+  G.selected = null;
+  drawCards(G, 'player', sentBack.length);
+  pushLog(G, `You mulligan — ${sentBack.length} charts go back, ${G.player.hand.length} fresh ones come up.`, '');
+  return true;
 }
 
 /** After all lanes resolve: discard spent cards (anchors hold once), advance the round. */

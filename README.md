@@ -20,13 +20,24 @@ three duels to bind it.
   is read: the stronger side deals the power difference as damage.
 - **Suit resonance:** two or more cards of one suit (Comet, Gear, Bloom,
   Wave) in the same lane each gain +1 power.
+- **Lane combos:** sweep the table unbeaten in one round — win two
+  lanes, lose none, all three is best — for a **Triad** (+3 bonus
+  damage); win two but drop the third for a **Charted Pair** (draw a card).
 - **Abilities:** Surge (+2 while its lane is behind), Ward (+3 shield),
   Siphon (heal 2), Chart (draw a card), Anchor (holds its lane an extra
   round). 24 distinct cards, six per suit.
+- **Draft rewards:** beat a keeper and draft one of three offered charts
+  into your deck — it stays there for every duel still to come, so the
+  deck you face Vesper with is partly of your own making.
+- **Mulligan:** once, before your first play, send the opening hand back
+  and draw five fresh charts (`X` or the button by End Turn).
+- **Keeper intent:** the chip under the keeper's life bar telegraphs the
+  lane and suit their hand leans toward — shore it up, or bait it.
 - Three difficulties (Apprentice / Cartographer / Grand Cartographer)
   change keeper life and how sharply they plan.
 - Controls: click a card then a lane, or `1`–`8` to select and `Q`/`W`/`E`
-  to play; `Space` ends the turn, `H` help, `P`/`Esc` pause, `M` sound.
+  to play; `X` mulligan, `Space` ends the turn, `H` help, `P`/`Esc`
+  pause, `M` sound.
 
 ## How it is built
 
@@ -35,15 +46,21 @@ Plain static files, no build step, no network, no libraries — open
 offline. The code is small ES modules under `game/src/`:
 
 - `cards.js` — the 24-card catalogue, four suits, drawn SVG glyphs.
-- `state.js` — pure match rules (ink, lanes, resonance, resolution);
-  no DOM, so it also runs headless under Node for auto-play tests.
+- `state.js` — pure match rules (ink, lanes, resonance, Triad/Pair lane
+  combos, mulligan, resolution); no DOM, so it also runs headless
+  under Node for auto-play tests.
 - `ai.js` — the keepers plan each turn by greedy lane-swing search on a
-  cloned state; difficulty sets how ruthless the search is.
-- `render.js` — title, table, help and end screens as HTML from state.
+  cloned state; difficulty sets how ruthless the search is, and
+  `keeperIntent` derives the telegraphed tell from their hand.
+- `draft.js` — the between-duels draft: three offered charts after each
+  keeper falls, banked into the campaign deck for the duels ahead.
+- `render.js` — title (with its fanned opening hand), table, draft,
+  help and end screens as HTML from state.
 - `sound.js` — synthesised WebAudio cues; no audio files.
 - `tableau.js` — deterministic staged scenes for screenshots
-  (`?shot=title|table|win|loss`).
-- `boot.js` — input, turn sequencing, banners and damage floaters.
+  (`?shot=table|title|win|loss|draft`).
+- `boot.js` — input, turn sequencing, campaign/draft flow, banners and
+  damage floaters.
 
 `main.ts` (from the make.fun kit) copies `game/` and `screenshots/` to the
 output directory and writes `dossier.json` with the vendored library in

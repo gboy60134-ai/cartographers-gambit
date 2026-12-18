@@ -1,14 +1,17 @@
-// Deterministic staged scenes for screenshots: ?shot=title|table|win|loss
+// Deterministic staged scenes for screenshots: ?shot=title|table|win|loss|draft
 // Each scene is a real game state, arranged by hand so the tableau shows
-// both hands, all three lanes contested, life totals and the battle log.
+// both hands, all three lanes contested, life totals, the keeper's
+// intent tell, and the battle log with a Triad already on the books.
 
 import { makeInstance } from './cards.js';
-import { createMatch, pushLog } from './state.js';
+import { draftChoicesFor } from './draft.js';
+import { createMatch, mulberry32, pushLog } from './state.js';
 
 const inst = id => makeInstance(id);
 
 function stagedTable() {
-  const G = createMatch({ difficulty: 'cartographer', oppIndex: 1, chartsWon: 1, seed: 20261218 });
+  // One drafted chart already rides in the deck from the harbour win.
+  const G = createMatch({ difficulty: 'cartographer', oppIndex: 1, chartsWon: 1, bonusCards: ['petal-storm'], seed: 20261218 });
   G.round = 4;
   G.player.life = 17; G.player.shield = 3;
   G.player.ink = 4; G.player.inkMax = 6;
@@ -17,7 +20,8 @@ function stagedTable() {
   // Player hand: five readable charts, one selected and glowing.
   G.player.hand = ['ninth-comet', 'harbour-siren', 'fern-alchemist', 'brass-compass', 'petal-storm'].map(inst);
   G.selected = G.player.hand[1].uid;
-  G.opp.hand = ['seedling-scribe', 'storm-herald', 'orrery-knight', 'comet-tail'].map(inst);
+  // Comet-heavy keeper hand, so the Intent chip honestly reads Observatory.
+  G.opp.hand = ['comet-tail', 'meteor-ledger', 'falling-star', 'seedling-scribe'].map(inst);
   G.player.deck = G.player.deck.slice(0, 11);
   G.opp.deck = G.opp.deck.slice(0, 12);
   G.player.discard = ['tidepool-imp', 'cogwheel-sentry', 'falling-star'].map(inst);
@@ -33,13 +37,13 @@ function stagedTable() {
   G.lanes[2].opp = ['meteor-ledger', 'starfall-scribe'].map(inst);
   G.log = [];
   pushLog(G, '<b>Brother Anselm</b> takes the far side of the table.', '');
-  pushLog(G, 'You take the Harbour 11–6: <span class="dmg">5 damage</span>.', 'good');
-  pushLog(G, 'Anselm takes the Observatory 9–6: <span class="dmg">3 damage</span> (3 warded).', 'bad');
+  pushLog(G, '<b>Charted Pair</b> — two lanes claimed, so you draw a card.', 'good');
+  pushLog(G, '<b>Triad!</b> Two lanes won, none lost — <span class="dmg">3 bonus damage</span>.', 'good');
   pushLog(G, 'Round 4 — ink rises to <b>6</b>. Your move.', '');
   pushLog(G, 'You play <b>Coral Dreadnought</b> (6) into the Harbour.', 'good');
   pushLog(G, 'You play <b>Maelstrom Oracle</b> (6) into the Harbour.', 'good');
   pushLog(G, 'Wave resonance: both Harbour cards gain <b>+1</b>.', '');
-  G.stats = { dealt: 10, taken: 7, played: 9, lanesWon: 4, lanesLost: 3, healed: 2 };
+  G.stats = { dealt: 10, taken: 7, played: 9, lanesWon: 4, lanesLost: 3, healed: 2, triads: 1, pairs: 1 };
   return G;
 }
 
@@ -50,8 +54,8 @@ function stagedEnd(won) {
   G.player.life = won ? 9 : 0;
   G.opp.life = won ? 0 : 6;
   G.stats = won
-    ? { dealt: 24, taken: 15, played: 17, lanesWon: 11, lanesLost: 6, healed: 4 }
-    : { dealt: 18, taken: 24, played: 19, lanesWon: 8, lanesLost: 12, healed: 6 };
+    ? { dealt: 24, taken: 15, played: 17, lanesWon: 11, lanesLost: 6, healed: 4, triads: 2, pairs: 3 }
+    : { dealt: 18, taken: 24, played: 19, lanesWon: 8, lanesLost: 12, healed: 6, triads: 0, pairs: 2 };
   return G;
 }
 
@@ -65,7 +69,12 @@ export function stageShot(shot) {
   }
   if (shot === 'win' || shot === 'loss') {
     const G = stagedEnd(shot === 'win');
-    return { screen: G.screen, G, ui: { difficulty: 'cartographer', chartsWon: G.chartsWon, help: false, banner: null, laneFlash: null } };
+    return { screen: G.screen, G, ui: { difficulty: 'cartographer', chartsWon: G.chartsWon, bonusCards: ['petal-storm'], help: false, banner: null, laneFlash: null } };
+  }
+  if (shot === 'draft') {
+    const G = stagedEnd(true);
+    const choices = draftChoicesFor(G.oppIndex, mulberry32(4242));
+    return { screen: 'draft', G, ui: { difficulty: 'cartographer', chartsWon: G.chartsWon, bonusCards: ['petal-storm'], draftChoices: choices, help: false, banner: null, laneFlash: null } };
   }
   return null;
 }

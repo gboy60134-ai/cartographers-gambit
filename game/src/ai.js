@@ -78,6 +78,44 @@ export function planKeeperTurn(G) {
   return plan;
 }
 
+/**
+ * The keeper's tell. Keepers telegraph where their weight is headed:
+ * we weigh every lane by the power in their hand that resonates with
+ * it (suit matches and pairs count double, since that is how the
+ * planner actually spends), then name the lane and suit carrying the
+ * most of that weight. It never names a card — just enough for the
+ * challenger to shore up the right lane or bait the wrong one.
+ */
+export function keeperIntent(G) {
+  const hand = G.opp.hand;
+  if (hand.length === 0) {
+    return { lane: null, laneName: null, suit: null, text: 'Hand empty — the lanes are safe this round' };
+  }
+  const suitWeight = {};
+  for (const inst of hand) {
+    const def = CARDS[inst.defId];
+    const pairBonus = hand.filter(c => CARDS[c.defId].suit === def.suit).length >= 2 ? 1.6 : 1;
+    suitWeight[def.suit] = (suitWeight[def.suit] || 0) + def.power * pairBonus;
+  }
+  let best = null;
+  for (let i = 0; i < 3; i++) {
+    const lane = G.lanes[i];
+    // A lane the keeper is already losing narrowly draws their eye;
+    // one they hold comfortably does not need the help.
+    const deficit = lanePower(G, i, 'player') - lanePower(G, i, 'opp');
+    const score = (suitWeight[lane.suit] || 0) + Math.max(0, deficit) * 0.8;
+    if (!best || score > best.score) best = { lane: i, score };
+  }
+  const lane = G.lanes[best.lane];
+  const suitName = lane.suit[0].toUpperCase() + lane.suit.slice(1);
+  return {
+    lane: best.lane,
+    laneName: lane.name,
+    suit: lane.suit,
+    text: `Eyeing the ${lane.name} · ${suitName}`,
+  };
+}
+
 /** A simple greedy policy for the human side — used by the headless auto-play test. */
 export function planChallengerTurn(G) {
   const sim = cloneForPlanning(G);

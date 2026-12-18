@@ -2,9 +2,10 @@
 // The rules live in state.js, the keepers in ai.js, the pixels in render.js.
 
 import { CARDS } from './cards.js';
-import { checkEnd, createMatch, finishRound, playCard, resolveLane } from './state.js';
+import { applyLaneCombos, checkEnd, createMatch, finishRound, mulligan, playCard, resolveLane } from './state.js';
 import { planKeeperTurn } from './ai.js';
-import { endHTML, tableHTML, titleHTML } from './render.js';
+import { applyDraftPick, draftChoicesFor } from './draft.js';
+import { draftHTML, endHTML, tableHTML, titleHTML } from './render.js';
 import { isMuted, setMuted, sfx } from './sound.js';
 import { stageShot } from './tableau.js';
 
@@ -14,7 +15,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 let screen = 'title';
 let G = null;
-const ui = { difficulty: 'cartographer', chartsWon: 0, help: false, banner: null, laneFlash: null };
+// Campaign state lives here between duels: charts claimed and the
+// cards drafted after each keeper, which ride into the next deck.
+const ui = { difficulty: 'cartographer', chartsWon: 0, bonusCards: [], draftChoices: null, help: false, banner: null, laneFlash: null };
 let busy = false; // true while the keeper plays or lanes resolve
 
 function fitStage() {
@@ -27,6 +30,7 @@ fitStage();
 function render() {
   if (screen === 'title') stage.innerHTML = titleHTML(ui);
   else if (screen === 'table') stage.innerHTML = tableHTML(G, ui);
+  else if (screen === 'draft') stage.innerHTML = draftHTML(G, ui);
   else stage.innerHTML = endHTML(G, ui);
   if (G) {
     for (const side of ['player', 'opp']) {
@@ -74,7 +78,7 @@ function reactToEvents(events) {
 }
 
 async function startMatch(oppIndex) {
-  G = createMatch({ difficulty: ui.difficulty, oppIndex, chartsWon: ui.chartsWon });
+  G = createMatch({ difficulty: ui.difficulty, oppIndex, chartsWon: ui.chartsWon, bonusCards: ui.bonusCards });
   screen = 'table';
   busy = true;
   render();
@@ -113,8 +117,10 @@ async function endTurn() {
   G.phase = 'resolve';
   render();
   await showBanner('The Lanes Are Read', 'Stronger chart deals the difference', 1050);
+  const laneResults = [];
   for (let i = 0; i < 3; i++) {
     const ev = resolveLane(G, i);
+    laneResults.push(ev);
     ui.laneFlash = ev.result === 'tie' ? null : { lane: i, result: ev.result };
     render();
     if (ev.damage > 0) {
@@ -128,6 +134,17 @@ async function endTurn() {
     await wait(950);
     ui.laneFlash = null;
     render();
+  }
+  // Lane combos land after the reading: a Triad sweep or a Pair draw.
+  const combo = applyLaneCombos(G, laneResults);
+  if (combo && combo.type === 'triad') {
+    render();
+    if (combo.damage > 0) floater('opp-box', `−${combo.damage}`, 'dmg');
+    await showBanner('Triad!', 'The table swept unbeaten — 3 bonus damage', 1400);
+  } else if (combo && combo.type === 'pair') {
+    render();
+    sfx.draw();
+    await showBanner('Charted Pair', 'Two lanes claimed — draw a card', 1200);
   }
   const end = finishRound(G);
   if (end) {
@@ -162,13 +179,33 @@ const actions = {
   'start': () => { sfx.click(); startMatch(Math.min(ui.chartsWon, 2)); },
   'hand': el => selectCard(Number(el.dataset.value)),
   'lane': el => tryPlaySelected(Number(el.dataset.value)),
+  'mulligan': () => {
+    if (!G || busy) return;
+    if (mulligan(G)) { sfx.deal(); render(); announce('Mulligan taken. Five fresh charts.'); }
+    else sfx.click();
+  },
   'end-turn': () => endTurn(),
   'mute': () => { setMuted(!isMuted()); render(); if (!isMuted()) sfx.click(); },
   'help': () => { ui.help = true; sfx.click(); render(); },
   'close-help': () => { ui.help = false; sfx.click(); render(); },
-  'next': () => { sfx.click(); startMatch(Math.min(G.oppIndex + 1, 2)); },
+  // Claiming chart one or two earns a draft before the next keeper.
+  'next': () => {
+    sfx.click();
+    ui.draftChoices = draftChoicesFor(G.oppIndex, G.rng);
+    screen = 'draft';
+    render();
+    announce('Draft one of three charts into your deck.');
+  },
+  'draft-pick': el => {
+    const banked = applyDraftPick(ui, el.dataset.value);
+    if (!banked) { sfx.click(); return; }
+    sfx.win();
+    ui.draftChoices = null;
+    announce(`${banked.name} joins your deck.`);
+    startMatch(Math.min(G.oppIndex + 1, 2));
+  },
   'rematch': () => { sfx.click(); startMatch(G.oppIndex); },
-  'restart': () => { ui.chartsWon = 0; sfx.click(); startMatch(0); },
+  'restart': () => { ui.chartsWon = 0; ui.bonusCards = []; ui.draftChoices = null; sfx.click(); startMatch(0); },
   'title': () => { screen = 'title'; sfx.click(); render(); },
 };
 
@@ -199,7 +236,13 @@ window.addEventListener('keydown', event => {
     else if (key === 'n' && screen === 'win' && G.oppIndex < 2) actions.next();
     return;
   }
+  if (screen === 'draft') {
+    const pick = ui.draftChoices && ui.draftChoices[Number(key) - 1];
+    if (pick) actions['draft-pick']({ dataset: { value: pick } });
+    return;
+  }
   if (!G || busy) return;
+  if (key === 'x') { actions.mulligan(); return; }
   if (key >= '1' && key <= '8') {
     const inst = G.player.hand[Number(key) - 1];
     if (inst) selectCard(inst.uid);
