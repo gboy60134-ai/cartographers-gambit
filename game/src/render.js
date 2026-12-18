@@ -6,11 +6,66 @@
 import { ABILITIES, CARDS, COUNTERS, COUNTER_VERBS, COUNTER_WHEEL, SUITS, cardArtScene, contourBackdrop, inkDrop, makeInstance, suitGlyph } from './cards.js';
 import { DIFFICULTIES, OPPONENTS, canMulligan, cardBonuses, cardPower, laneHasResonance, lanePower } from './state.js';
 import { RELICS, relicGlyph } from './relics.js';
+import { KEEPER_COUNT, isFinalKeeper } from './keepers.js';
+import { tideForRound, tideLabel } from './tides.js';
 import { keeperIntent } from './ai.js';
 import { draftBlurb } from './draft.js';
 import { isMuted } from './sound.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ---- motion vocabulary: the named moves the table performs ----
+   Each helper returns the class or markup one beat of animation
+   needs; boot.js triggers them and style.css owns the keyframes.
+   prefers-reduced-motion stills every one of them. */
+
+/** A dealt card flips face-up into the hand with a slight overshoot. */
+export function cardFlipInClass(fresh) {
+  return fresh ? 'deal-in' : '';
+}
+
+/** A played card snaps up into its lane; the keeper's flips down. */
+export function laneSnapClass(side, fresh) {
+  return fresh ? (side === 'opp' ? 'keeper-in' : 'play-snap') : '';
+}
+
+/** The lane itself pulses brass the moment a card lands in it. */
+export function laneSnapPulseClass(justPlayed) {
+  return justPlayed ? 'lane-pulse' : '';
+}
+
+/** Triad shockwave: an expanding brass ring across the whole table. */
+export function triadShockwaveHTML() {
+  return '<div class="triad-shockwave" aria-hidden="true"><span class="shock-ring"></span><span class="shock-ring late"></span></div>';
+}
+
+/** A staged damage floater, pinned where the blow landed. */
+export function damageFloaterHTML(floater) {
+  return `<div class="floater staged ${floater.kind}" style="left:${floater.x}px;top:${floater.y}px">${esc(floater.text)}</div>`;
+}
+
+/** Pierce gets its own floater: the shield never even flickered. */
+export function pierceFloaterText(damage) {
+  return `Pierce −${damage}`;
+}
+
+/** Win-seal flourish: rotating chart-star rays, rings and sparks. */
+export function winSealFlourishHTML() {
+  let sparks = '';
+  for (let i = 0; i < 18; i++) {
+    const angle = (i / 18) * Math.PI * 2;
+    const dist = 190 + (i % 3) * 46;
+    sparks += `<span class="spark" style="--dx:${Math.round(Math.cos(angle) * dist)}px;--dy:${Math.round(Math.sin(angle) * dist * 0.72)}px;animation-delay:${(i % 6) * 0.14}s"></span>`;
+  }
+  return `<div class="win-flourish" aria-hidden="true"><span class="win-rays"></span><span class="ring r1"></span><span class="ring r2"></span>${sparks}</div>`;
+}
+
+/** The Lane Tide chip that rides the favoured lane's nameplate. */
+export function tideChipHTML(G, laneIdx) {
+  const tide = tideForRound(G.round);
+  if (tide.lane !== laneIdx) return '';
+  return `<span class="tide-chip" title="Lane Tide: ${SUITS[tide.suit].name} cards here gain +${tide.amount} power this round">${suitGlyph(tide.suit, 14, SUITS[tide.suit].glow)}${esc(tideLabel(G.round))}</span>`;
+}
 
 /** Portrait medallion: a hooded keeper silhouette in their suit colour. */
 export function portrait(suit, deep, hue, size = 60) {
@@ -124,7 +179,7 @@ function inkPips(side) {
 export function titleHTML(ui) {
   // Five real charts dealt face-up across the title — spread wide and
   // barely tilted, so every name, cost and power stays readable.
-  const fanIds = ['ninth-comet', 'verdant-atlas', 'brass-meridian', 'drowning-chart', 'clockwork-levi'];
+  const fanIds = ['ninth-comet', 'verdant-atlas', 'iron-standard', 'drowning-chart', 'abyssal-lancer'];
   const fan = fanIds.map((id, i) =>
     `<div class="title-fan-slot" style="--tilt:${(i - 2) * 3.5}deg;--lift:${Math.abs(i - 2) * 7}px;z-index:${i === 2 ? 5 : 3 - Math.abs(i - 2)}">${
       cardHTML(makeInstance(id), { size: 'hand', extraClass: 'title-card' })}</div>`).join('');
@@ -134,15 +189,17 @@ export function titleHTML(ui) {
       <div class="diff-life">Keeper life ${d.oppLife} · Your life ${d.playerLife}</div>
     </button>`).join('');
   const ladder = OPPONENTS.map((o, i) =>
-    `<span class="pip ${i < ui.chartsWon ? 'won' : ''}"></span><span>${esc(o.name)} <em>(${esc(o.signature.name)})</em></span>${i < 2 ? '<span>→</span>' : ''}`).join('');
+    `<span class="pip ${i < ui.chartsWon ? 'won' : ''}"></span><span>${esc(o.shortName)} <em>(${esc(o.signature.name)})</em></span>${i < OPPONENTS.length - 1 ? '<span>→</span>' : ''}`).join('');
   return `${contourBackdrop()}
   <div class="title-wrap">
     <div class="title-eyebrow">A brass-and-ink card duel</div>
     <h1 class="title-name">The Cartographer's <em>Gambit</em></h1>
     <div class="title-rule"><span>✦</span></div>
-    <p class="title-sub">Three charted lanes. Three keepers with signature powers who will not surrender their maps.
-      Spend ink, ride the counter wheel, sweep lanes for Triads, and draft a chart <em>and</em> a relic after every keeper you beat.</p>
+    <p class="title-sub">Three charted lanes. Five keepers with signature powers who will not surrender their maps.
+      Spend ink, ride the counter wheel and the turning Lane Tide, rally your banners, pierce their wards,
+      sweep lanes for Triads, and draft a chart <em>and</em> a relic after every keeper you beat.</p>
     <div class="title-fan">${fan}</div>
+    <div class="stats-strip">48 charts · 5 keepers · 12 relics · 9 abilities</div>
     ${counterWheelLegend(true)}
     <div class="diff-row">${diffs}</div>
     <div class="title-actions">
@@ -164,12 +221,16 @@ function laneTags(G, laneIdx, side, inst) {
   if (b.counter > 0) tags.push({ text: `Counter +${b.counter}`, cls: 'counter' });
   if (b.resonance > 0) tags.push({ text: `Resonance +${b.resonance}`, cls: 'resonance' });
   if (b.echo > 0) tags.push({ text: `Echo +${b.echo}`, cls: 'echo' });
+  if (b.rally > 0) tags.push({ text: `RALLY +${b.rally}`, cls: 'rally' });
+  if (b.tide > 0) tags.push({ text: `TIDE +${b.tide}`, cls: 'tide' });
+  if (b.pierce) tags.push({ text: b.pierceBonus > 0 ? `PIERCE +${b.pierceBonus}` : 'PIERCE', cls: 'pierce' });
   if (b.signature > 0) tags.push({ text: `Tidebound +${b.signature}`, cls: 'signature' });
+  if (b.signatureSap > 0) tags.push({ text: 'Undertow −1', cls: 'sapped' });
   if (b.sapped) tags.push({ text: 'Sapped −2', cls: 'sapped' });
   if (def.ability === 'surge') {
     const mine = lanePower(G, laneIdx, side, { withSurge: false });
     const theirs = lanePower(G, laneIdx, side === 'player' ? 'opp' : 'player', { withSurge: false });
-    if (mine < theirs) tags.push({ text: `Surging +${side === 'opp' && G.oppIndex === 2 && def.suit === 'comet' ? 3 : 2}`, cls: 'surge' });
+    if (mine < theirs) tags.push({ text: `Surging +${side === 'opp' && isFinalKeeper(G.oppIndex) && def.suit === 'comet' ? 3 : 2}`, cls: 'surge' });
   }
   return tags;
 }
@@ -194,17 +255,17 @@ function laneHTML(G, laneIdx, ui) {
         tags: laneTags(G, laneIdx, side, inst),
         // Your cards snap up from the hand; the keeper's flip face-up
         // as they slide down from the far side of the table.
-        extraClass: inst.fresh ? (side === 'opp' ? 'keeper-in' : 'play-snap') : '',
+        extraClass: laneSnapClass(side, inst.fresh),
       })).join('');
   const playable = G.phase === 'play' && G.selected !== null && lane.player.length < 4;
   const flash = ui.laneFlash && ui.laneFlash.lane === laneIdx ? ` flash-${ui.laneFlash.result}` : '';
   const justPlayed = lane.player.some(c => c.fresh) || lane.opp.some(c => c.fresh);
-  return `<section class="lane ${playable ? 'playable' : ''}${flash} ${justPlayed ? 'lane-pulse' : ''}" data-action="lane" data-value="${laneIdx}" aria-label="${lane.name} lane">
+  return `<section class="lane ${playable ? 'playable' : ''}${flash} ${laneSnapPulseClass(justPlayed)}" data-action="lane" data-value="${laneIdx}" aria-label="${lane.name} lane">
     ${(resP || resO) ? '<div class="resonance-tag">Resonance</div>' : ''}
     <div class="lane-row">${row('opp', resSetO)}</div>
     <div class="lane-mid">
       <span class="lane-pow ${theirs > mine ? 'opp-leading' : ''}">${theirs}</span>
-      <span class="lane-name">${suitGlyph(lane.suit, 17, SUITS[lane.suit].glow)} ${lane.name}</span>
+      <span class="lane-name"><span class="lane-title">${suitGlyph(lane.suit, 17, SUITS[lane.suit].glow)} ${lane.name}</span>${tideChipHTML(G, laneIdx)}</span>
       <span class="lane-pow ${mine > theirs ? 'leading' : ''}">${mine}</span>
     </div>
     <div class="lane-row player-side">${row('player', resSetP)}</div>
@@ -222,7 +283,7 @@ export function tableHTML(G, ui) {
     const cls = [
       G.selected === inst.uid ? 'selected' : '',
       afford ? 'playable' : 'unaffordable',
-      inst.fresh ? 'deal-in' : '',
+      cardFlipInClass(inst.fresh),
     ].join(' ');
     return `<div class="hand-slot" data-action="hand" data-value="${inst.uid}">${
       cardHTML(inst, { size: 'hand', extraClass: cls, keyHint: i + 1 })}</div>`;
@@ -235,8 +296,7 @@ export function tableHTML(G, ui) {
     resolve: 'The lanes are read aloud…',
     over: 'The duel is decided.',
   }[G.phase];
-  const stagedFloaters = (ui.floaters || []).map(f =>
-    `<div class="floater staged ${f.kind}" style="left:${f.x}px;top:${f.y}px">${esc(f.text)}</div>`).join('');
+  const stagedFloaters = (ui.floaters || []).map(damageFloaterHTML).join('');
   return `${contourBackdrop()}
   <div class="table">
     <header class="topbar">
@@ -251,7 +311,7 @@ export function tableHTML(G, ui) {
       </div>
       <div class="opp-hand" aria-label="Opponent hand, ${G.opp.hand.length} cards">${oppBacks}</div>
       <div class="top-meta">
-        <div class="charts"><div class="n">${G.chartsWon} / 3</div><div class="lbl">Charts won</div></div>
+        <div class="charts"><div class="n">${G.chartsWon} / ${KEEPER_COUNT}</div><div class="lbl">Charts won</div></div>
         <div class="charts"><div class="n">${G.round}</div><div class="lbl">Round</div></div>
         <button class="icon-btn" data-action="mute" title="Sound (M)">${isMuted() ? '✕' : '♪'}</button>
         <button class="icon-btn" data-action="help" title="Codex (H)">?</button>
@@ -259,6 +319,7 @@ export function tableHTML(G, ui) {
     </header>
     <div class="lanes-wrap">
       ${counterWheelLegend(true)}
+      ${ui.shockwave ? triadShockwaveHTML() : ''}
       ${ui.ribbon ? `<div class="combo-ribbon">${esc(ui.ribbon)}</div>` : ''}
       <div class="lanes">${[0, 1, 2].map(i => laneHTML(G, i, ui)).join('')}</div>
     </div>
@@ -293,7 +354,7 @@ export function tableHTML(G, ui) {
 
 /* ---------------- codex ---------------- */
 export function renderCodex() {
-  const abilityRows = ['surge', 'ward', 'siphon', 'chart', 'anchor', 'sap', 'echo']
+  const abilityRows = ['surge', 'ward', 'siphon', 'chart', 'anchor', 'sap', 'echo', 'rally', 'pierce']
     .map(id => `<li>${ABILITIES[id].text}</li>`).join('');
   const relicRows = Object.entries(RELICS).map(([id, r]) =>
     `<li class="codex-relic">${relicGlyph(id, 30)}<span><b>${esc(r.name)}</b> — ${esc(r.text)}</span></li>`).join('');
@@ -305,10 +366,14 @@ export function renderCodex() {
       <div class="codex-grid">
         <div>
           <h3>The duel</h3>
-          <p>Win three charts from three keepers. Each round you spend <b>ink</b> (3 at first, +1 a round,
+          <p>Win five charts from five keepers. Each round you spend <b>ink</b> (3 at first, +1 a round,
           to 8) to play cards into the <b>Harbour</b>, <b>Highlands</b> and <b>Observatory</b> lanes.
           The keeper answers, then every lane is read: the stronger side deals the difference as damage.
-          32 charts in the catalogue, eight per suit; each deck is dealt 24 of them, six per suit.</p>
+          48 charts in the catalogue, twelve per suit; each deck is dealt 36 of them, nine per suit.</p>
+          <h3>Lane Tides</h3>
+          <p>Every round the <b>Lane Tide</b> favours one suit in one lane: those cards gain <b>+1 power</b>
+          there. The tide steps east and walks the counter wheel each round — the chip on the lane
+          nameplate names it, so plan a round ahead.</p>
           <h3>Counter wheel &amp; resonance</h3>
           ${counterWheelLegend(true)}
           <p>A card gains <b>+1 Counter</b> when the far side of its lane holds the suit it beats.
@@ -376,7 +441,7 @@ export function rewardPickerHTML(G, ui, { compact = false } = {}) {
 }
 
 export function draftHTML(G, ui) {
-  const next = OPPONENTS[Math.min(G.oppIndex + 1, 2)];
+  const next = OPPONENTS[Math.min(G.oppIndex + 1, KEEPER_COUNT - 1)];
   const ready = ui.draftCard && ui.draftRelic;
   return `${contourBackdrop()}
   <div class="draft-wrap">
@@ -403,38 +468,28 @@ export function draftHTML(G, ui) {
 
 /* ---------------- end screens ---------------- */
 const CHART_FAN = [
-  ['drowning-chart', 'verdant-atlas', 'ninth-comet'],
-  ['harbour-siren', 'elder-rootkeep', 'starfall-scribe'],
-  ['coral-dread', 'mossbound-giant', 'meteor-ledger'],
+  ['drowning-chart', 'reef-herald', 'harpoon-saint'],
+  ['elder-rootkeep', 'verdant-atlas', 'briar-banner'],
+  ['iron-standard', 'clockwork-levi', 'rivet-lancer'],
+  ['abyssal-lancer', 'drowning-chart', 'tide-drummer'],
+  ['ninth-comet', 'starlight-banner', 'dawn-lance'],
 ];
-
-function winFlourish() {
-  // Pure-CSS celebration: rotating chart-star rays behind the seal,
-  // two expanding brass rings and a ring of sparks flung outward.
-  let sparks = '';
-  for (let i = 0; i < 18; i++) {
-    const angle = (i / 18) * Math.PI * 2;
-    const dist = 190 + (i % 3) * 46;
-    sparks += `<span class="spark" style="--dx:${Math.round(Math.cos(angle) * dist)}px;--dy:${Math.round(Math.sin(angle) * dist * 0.72)}px;animation-delay:${(i % 6) * 0.14}s"></span>`;
-  }
-  return `<div class="win-flourish" aria-hidden="true"><span class="win-rays"></span><span class="ring r1"></span><span class="ring r2"></span>${sparks}</div>`;
-}
 
 export function endHTML(G, ui) {
   const won = G.screen === 'win';
   const opp = G.opponent;
-  const atlasDone = won && G.oppIndex === 2;
+  const atlasDone = won && isFinalKeeper(G.oppIndex);
   const next = won && !atlasDone ? OPPONENTS[G.oppIndex + 1] : null;
   const accuracy = G.stats.lanesWon + G.stats.lanesLost > 0
     ? Math.round((G.stats.lanesWon / (G.stats.lanesWon + G.stats.lanesLost)) * 100) : 0;
   const title = atlasDone ? 'The Atlas Is <em>Bound</em>'
     : won ? 'Chart <em>Claimed</em>' : 'The Chart <em>Slips Away</em>';
   const sub = atlasDone
-    ? 'Harbour, Highlands and Observatory — all three charts are yours. The map-room falls silent, then applauds with compass needles.'
-    : won ? `${opp.name} bows and surrenders the ${['Harbour', 'Highland', 'Observatory'][G.oppIndex]} chart. Draft a chart and claim a relic before ${next.name} takes the far side.`
+    ? 'Harbour, Highland, Foundry, Deepwater and Observatory — all five charts are yours. The map-room falls silent, then applauds with compass needles.'
+    : won ? `${opp.name} bows and surrenders the ${opp.chart} chart (${G.chartsWon} / ${KEEPER_COUNT}). Draft a chart and claim a relic before ${next.name} takes the far side.`
     : `“${opp.taunt}” — ${opp.name}`;
   const stats = [
-    [G.chartsWon + ' / 3', 'Charts claimed'],
+    [G.chartsWon + ' / ' + KEEPER_COUNT, 'Charts claimed'],
     [G.round, 'Rounds duelled'],
     [G.stats.dealt, 'Damage dealt'],
     [accuracy + '%', 'Lanes won'],
@@ -463,7 +518,7 @@ export function endHTML(G, ui) {
           <div class="next-keeper-text">
             <div class="role">Atlas binder</div>
             <h2>You, the Challenger</h2>
-            <p>Three keepers beaten${ui.bonusCards && ui.bonusCards.length ? `, ${ui.bonusCards.length} drafted chart${ui.bonusCards.length > 1 ? 's' : ''} in the deck that did it` : ''}. Bind a new atlas whenever you are ready.</p>
+            <p>Five keepers beaten${ui.bonusCards && ui.bonusCards.length ? `, ${ui.bonusCards.length} drafted chart${ui.bonusCards.length > 1 ? 's' : ''} in the deck that did it` : ''}. Bind a new atlas whenever you are ready.</p>
             ${relicTray(ui.relics || [], 'Relics carried')}
           </div>
         </div>`
@@ -484,7 +539,7 @@ export function endHTML(G, ui) {
       : `<button class="btn" data-action="rematch">Retry the Duel</button><button class="btn ghost" data-action="title">Title Screen</button>`;
   return `${contourBackdrop()}
   <div class="end-wrap ${showDraft ? 'with-draft' : ''}">
-    ${won ? winFlourish() : ''}
+    ${won ? winSealFlourishHTML() : ''}
     <div class="end-head">
       <div class="end-seal" style="background:radial-gradient(circle at 50% 35%, ${opp.hue}, ${opp.deep})">
         ${suitGlyph(opp.suit, 66, '#f4e8cf')}

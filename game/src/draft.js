@@ -8,9 +8,13 @@ import { CARD_IDS, CARDS } from './cards.js';
 import { RELICS, RELIC_IDS } from './relics.js';
 
 // Later keepers guard stronger charts, so the reward pool deepens
-// with each chart claimed: cheap tempo first, finishers last.
+// with each of the four claims that earns a draft: cheap tempo after
+// Mira, midrange banners and lancers through the middle keepers,
+// finishers before Vesper. Rally and Pierce charts ride every pool.
 const POOL_BY_CHART = [
   CARD_IDS.filter(id => CARDS[id].cost >= 2 && CARDS[id].cost <= 4),
+  CARD_IDS.filter(id => CARDS[id].cost >= 3 && CARDS[id].cost <= 5),
+  CARD_IDS.filter(id => CARDS[id].cost >= 3 && CARDS[id].cost <= 6),
   CARD_IDS.filter(id => CARDS[id].cost >= 4),
 ];
 
@@ -53,8 +57,8 @@ export function applyDraftPick(campaign, defId) {
 
 /**
  * Offer three distinct relics the challenger does not already own.
- * Relics never repeat, so the second claim is a fresh choice between
- * the five treasures still in the keepers' vaults.
+ * Relics never repeat, so each of the four claims is a fresh choice
+ * between the treasures still in the keepers' vaults — twelve in all.
  */
 export function relicChoicesFor(ownedRelics = [], rng = Math.random) {
   const pool = RELIC_IDS.filter(id => !ownedRelics.includes(id));
@@ -76,7 +80,11 @@ export function applyRelicPick(campaign, relicId) {
 
 /** Human line for the draft screen: what the pick is worth, in words. */
 export function draftBlurb(keeperIndex) {
-  return keeperIndex === 0
-    ? 'Mira’s harbour pays its toll: one chart for your deck, one relic for the road — both yours for the highlands and beyond.'
-    : 'Anselm’s high paths yield a stronger chart and a deeper relic. Choose what your deck carries to Vesper.';
+  const lines = [
+    'Mira’s harbour pays its toll: one chart for your deck, one relic for the road — both yours for the highlands and beyond.',
+    'Anselm’s high paths yield a stronger chart and a deeper relic. Captain Rook’s foundry waits below.',
+    'Rook’s foundry surrenders its best casting. Choose what carries you down to Sister Ondine’s deep water.',
+    'Ondine’s deep gives up its treasure. One chart, one relic — then Vesper, and the atlas is bound or lost.',
+  ];
+  return lines[Math.max(0, Math.min(lines.length - 1, keeperIndex))];
 }

@@ -1,8 +1,9 @@
 // Headless tests for The Cartographer's Gambit. state.js / ai.js /
-// draft.js / relics.js are DOM-free, so the whole game runs under
-// Node: unit checks for the counter wheel, Sap, Echo, keeper
-// signatures and relics, then AI-vs-AI auto-play across difficulties
-// asserting every duel terminates with sane win rates.
+// draft.js / relics.js / keepers.js / tides.js are DOM-free, so the
+// whole game runs under Node: unit checks for the counter wheel, Sap,
+// Echo, Rally, Pierce, Lane Tides, all five keeper signatures and
+// relics, then AI-vs-AI auto-play across difficulties and a full
+// five-keeper campaign asserting every duel terminates sanely.
 // Run: node tests/autoplay.mjs
 
 import { CARDS, CARD_IDS, COUNTERS, cardArtScene, makeInstance } from '../game/src/cards.js';
@@ -13,6 +14,8 @@ import {
 import { planChallengerTurn, planKeeperTurn } from '../game/src/ai.js';
 import { applyDraftPick, applyRelicPick, draftChoicesFor, relicChoicesFor } from '../game/src/draft.js';
 import { RELIC_IDS } from '../game/src/relics.js';
+import { KEEPERS, KEEPER_COUNT } from '../game/src/keepers.js';
+import { tideBonusFor, tideForRound, tideLabel } from '../game/src/tides.js';
 
 let checks = 0, failures = 0;
 function ok(cond, label) {
@@ -25,19 +28,27 @@ function eq(actual, expected, label) {
 const inst = id => makeInstance(id);
 
 /* ---- catalogue shape ---- */
-eq(CARD_IDS.length, 32, 'catalogue has 32 cards');
+eq(CARD_IDS.length, 48, 'catalogue has 48 cards');
 for (const suit of ['comet', 'gear', 'bloom', 'wave']) {
-  eq(CARD_IDS.filter(id => CARDS[id].suit === suit).length, 8, `${suit} has 8 cards`);
+  eq(CARD_IDS.filter(id => CARDS[id].suit === suit).length, 12, `${suit} has 12 cards`);
 }
-eq(CARD_IDS.filter(id => CARDS[id].ability === 'sap').length, 4, 'four Sap cards');
-eq(CARD_IDS.filter(id => CARDS[id].ability === 'echo').length, 4, 'four Echo cards');
-eq(RELIC_IDS.length, 8, 'eight relics');
+eq(CARD_IDS.filter(id => CARDS[id].ability === 'sap').length, 5, 'five Sap cards');
+eq(CARD_IDS.filter(id => CARDS[id].ability === 'echo').length, 5, 'five Echo cards');
+ok(CARD_IDS.filter(id => CARDS[id].ability === 'rally').length >= 5, 'Rally cards in every suit run');
+ok(CARD_IDS.filter(id => CARDS[id].ability === 'pierce').length >= 4, 'Pierce cards in the catalogue');
+for (const suit of ['comet', 'gear', 'bloom', 'wave']) {
+  ok(CARD_IDS.some(id => CARDS[id].suit === suit && CARDS[id].ability === 'rally'), `${suit} has a Rally card`);
+  ok(CARD_IDS.some(id => CARDS[id].suit === suit && CARDS[id].ability === 'pierce'), `${suit} has a Pierce card`);
+}
+eq(RELIC_IDS.length, 12, 'twelve relics');
+eq(KEEPER_COUNT, 5, 'five keepers');
+eq(KEEPERS[4].name, 'Grand Cartographer Vesper', 'Vesper is the final keeper');
 for (const id of CARD_IDS) {
   const svg = cardArtScene(CARDS[id]);
   ok(svg.startsWith('<svg') && svg.length > 600, `${id} has a real scene (${svg.length} chars)`);
 }
 const scenes = new Set(CARD_IDS.map(id => cardArtScene(CARDS[id])));
-eq(scenes.size, 32, 'every card scene is unique');
+eq(scenes.size, 48, 'every card scene is unique');
 
 /* ---- counter wheel ---- */
 {
@@ -114,8 +125,35 @@ eq(scenes.size, 32, 'every card scene is unique');
   finishRound(G2);
   eq(G2.lanes[0].opp.length, 0, 'rooted card leaves after its second round');
 
+  // Rook: first Gear card each round gains Ward shield, second does not.
+  const GR = createMatch({ oppIndex: 2, seed: 41 });
+  GR.opp.hand = [inst('cogwheel-sentry'), inst('brass-compass')];
+  GR.opp.ink = 8;
+  const rookShieldBefore = GR.opp.shield;
+  playCard(GR, 'opp', GR.opp.hand[0].uid, 0); // ward ability +3, Iron Ward +3
+  eq(GR.opp.shield, rookShieldBefore + 6, 'Iron Ward stacks with the Ward ability');
+  playCard(GR, 'opp', GR.opp.hand[0].uid, 1); // chart, no second ward
+  eq(GR.opp.shield, rookShieldBefore + 6, 'Iron Ward fires once per round');
+
+  // Ondine: first Wave card Saps the strongest opposing card in its
+  // lane by 1; the mark is named at play time and clears next round.
+  const GO = createMatch({ oppIndex: 3, seed: 42 });
+  GO.round = 2; // tide: Observatory/gear — no interference in lane 0
+  GO.lanes[0].player = [inst('brass-meridian'), inst('cogwheel-sentry')]; // gear 9 and 3
+  GO.opp.hand = [inst('harbour-siren'), inst('storm-herald')];
+  GO.opp.ink = 8;
+  const meteorBefore = cardPower(GO, 0, 'player', GO.lanes[0].player[0]);
+  playCard(GO, 'opp', GO.opp.hand[0].uid, 0);
+  eq(cardBonuses(GO, 0, 'player', GO.lanes[0].player[0]).signatureSap, 1, 'Undertow Psalm marks the strongest');
+  eq(cardPower(GO, 0, 'player', GO.lanes[0].player[0]), meteorBefore - 1, 'Undertow Psalm drags it down 1');
+  eq(cardBonuses(GO, 0, 'player', GO.lanes[0].player[1]).signatureSap, 0, 'weaker card unmarked');
+  playCard(GO, 'opp', GO.opp.hand[0].uid, 0);
+  eq(GO.ondineSap.uid, GO.lanes[0].player[0].uid, 'second Wave card does not re-mark');
+  finishRound(GO);
+  eq(GO.ondineSap, null, 'Undertow mark clears with the round');
+
   // Vesper: Comet Surge +3 while behind.
-  const G3 = createMatch({ oppIndex: 2, seed: 6 });
+  const G3 = createMatch({ oppIndex: 4, seed: 6 });
   G3.lanes[0].opp = [inst('falling-star')];            // comet surge 2
   G3.lanes[0].player = [inst('meteor-ledger')];        // 6, so lane behind
   // counter: comet boils wave — no wave here; surge only.
@@ -124,6 +162,82 @@ eq(scenes.size, 32, 'every card scene is unique');
   G4.lanes[0].opp = [inst('falling-star')];
   G4.lanes[0].player = [inst('meteor-ledger')];
   eq(cardPower(G4, 0, 'opp', G4.lanes[0].opp[0]), 4, 'plain surge 2+2 for other keepers');
+}
+
+/* ---- lane tides ---- */
+{
+  // Deterministic rotation: lane steps east, suit walks the wheel.
+  eq(tideForRound(1).lane, 1, 'round 1 tide lane is Highlands');
+  eq(tideForRound(1).suit, 'comet', 'round 1 tide favours Comet');
+  eq(tideForRound(5).lane, 2, 'round 5 tide lane is Observatory');
+  eq(tideForRound(5).suit, 'comet', 'round 5 tide favours Comet again');
+  eq(tideForRound(2).suit, 'wave', 'round 2 tide favours Wave');
+  eq(tideLabel(5), 'TIDE · Comet +1', 'tide chip label');
+  const G = createMatch({ seed: 51 });
+  G.round = 5;
+  G.lanes[2].player = [inst('dawn-lance')];       // comet pierce 4
+  G.lanes[2].opp = [inst('falling-star')];        // comet surge 2
+  G.lanes[0].player = [inst('omen-kite')];        // comet, wrong lane
+  eq(cardBonuses(G, 2, 'player', G.lanes[2].player[0]).tide, 1, 'tide +1 in the favoured lane');
+  eq(cardBonuses(G, 2, 'opp', G.lanes[2].opp[0]).tide, 1, 'tide lifts the keeper too');
+  eq(cardBonuses(G, 0, 'player', G.lanes[0].player[0]).tide, 0, 'no tide outside the favoured lane');
+  eq(tideBonusFor(G, 2, 'player', CARDS['harbour-siren']), 0, 'no tide for the wrong suit');
+  // Tideglass: +2 for the challenger only.
+  const G2 = createMatch({ seed: 51, relics: ['tideglass'] });
+  G2.round = 5;
+  G2.lanes[2].player = [inst('dawn-lance')];
+  G2.lanes[2].opp = [inst('falling-star')];
+  eq(cardBonuses(G2, 2, 'player', G2.lanes[2].player[0]).tide, 2, 'Tideglass makes the tide +2');
+  eq(cardBonuses(G2, 2, 'opp', G2.lanes[2].opp[0]).tide, 1, 'Tideglass does not lift the keeper');
+}
+
+/* ---- rally + pierce ---- */
+{
+  const G = createMatch({ seed: 52 });
+  G.round = 2; // tide Observatory/Wave — lane 0 stays clean
+  G.lanes[0].player = [inst('tide-drummer'), inst('coral-dread')]; // rally 1 + anchor 6
+  eq(cardBonuses(G, 0, 'player', G.lanes[0].player[1]).rally, 1, 'Rally lifts the lane-mate +1');
+  eq(cardBonuses(G, 0, 'player', G.lanes[0].player[0]).rally, 0, 'Rally never lifts itself');
+  eq(cardPower(G, 0, 'player', G.lanes[0].player[1]), 6 + 1 + 1, 'rally + resonance stack on power');
+  G.lanes[0].player.push(inst('briar-banner'));    // second banner, bloom
+  eq(cardBonuses(G, 0, 'player', G.lanes[0].player[1]).rally, 2, 'two banners stack');
+  eq(cardBonuses(G, 0, 'player', G.lanes[0].player[0]).rally, 1, 'banners lift each other');
+  // Rally Banner relic: +2 per banner for the challenger.
+  const G2 = createMatch({ seed: 52, relics: ['rally-banner'] });
+  G2.round = 2;
+  G2.lanes[0].player = [inst('tide-drummer'), inst('coral-dread')];
+  eq(cardBonuses(G2, 0, 'player', G2.lanes[0].player[1]).rally, 2, 'Rally Banner grants +2');
+
+  // Pierce: lane damage ignores shield entirely, shield unspent.
+  const G3 = createMatch({ seed: 53 });
+  G3.round = 2;
+  G3.lanes[0].player = [inst('harpoon-saint')];   // wave pierce 3
+  G3.lanes[0].opp = [inst('seedling-scribe')];    // bloom 2; wave does not counter bloom
+  G3.opp.shield = 5;
+  const oppLife = G3.opp.life;
+  const ev = resolveLane(G3, 0);
+  eq(ev.pierced, true, 'pierce lane reports pierced');
+  eq(ev.damage, 1, 'pierce damage lands in full (3-2)');
+  eq(G3.opp.life, oppLife - 1, 'pierce damage reaches life');
+  eq(G3.opp.shield, 5, 'pierce leaves shield unspent');
+  // Without Pierce the same lane is warded.
+  const G4 = createMatch({ seed: 53 });
+  G4.round = 2;
+  G4.lanes[0].player = [inst('harbour-siren')];   // wave 4, no pierce
+  G4.lanes[0].opp = [inst('seedling-scribe')];
+  G4.opp.shield = 5;
+  const ev4 = resolveLane(G4, 0);
+  eq(ev4.absorbed, 2, 'plain damage is warded by shield');
+  eq(ev4.damage, 0, 'warded damage does not reach life');
+  // Piercing Quill: +1 power on Pierce cards.
+  const G5 = createMatch({ seed: 53, relics: ['piercing-quill'] });
+  G5.round = 2;
+  G5.lanes[0].player = [inst('harpoon-saint')];
+  eq(cardBonuses(G5, 0, 'player', G5.lanes[0].player[0]).pierceBonus, 1, 'Piercing Quill +1 power');
+  eq(cardPower(G5, 0, 'player', G5.lanes[0].player[0]), 4, 'quill power lands (3+1)');
+  // Aegis Inkpot: +3 shield at duel start.
+  const G6 = createMatch({ seed: 53, relics: ['aegis-inkpot'] });
+  eq(G6.player.shield, 3, 'Aegis Inkpot: 3 shield at start');
 }
 
 /* ---- relics ---- */
@@ -160,7 +274,7 @@ eq(scenes.size, 32, 'every card scene is unique');
 {
   const rng = mulberry32(99);
   for (let i = 0; i < 200; i++) {
-    const cards = draftChoicesFor(i % 2, rng);
+    const cards = draftChoicesFor(i % 4, rng);
     eq(cards.length, 3, 'draft offers three charts');
     eq(new Set(cards.map(id => CARDS[id].suit)).size, 3, 'draft suits all differ');
     const relics = relicChoicesFor(['wardstone'], rng);
@@ -179,9 +293,9 @@ eq(scenes.size, 32, 'every card scene is unique');
   for (let i = 0; i < 50; i++) {
     const G = createMatch({ seed: i });
     const all = [...G.player.deck, ...G.player.hand];
-    eq(all.length, 24, 'deck is 24 of the 32');
+    eq(all.length, 36, 'deck is 36 of the 48');
     for (const suit of ['comet', 'gear', 'bloom', 'wave']) {
-      eq(all.filter(c => CARDS[c.defId].suit === suit).length, 6, `six ${suit} sampled`);
+      eq(all.filter(c => CARDS[c.defId].suit === suit).length, 9, `nine ${suit} sampled`);
     }
   }
   void rng;
@@ -218,10 +332,13 @@ const scenarios = [
   { label: 'apprentice vs Mira', difficulty: 'apprentice', oppIndex: 0 },
   { label: 'cartographer vs Mira', difficulty: 'cartographer', oppIndex: 0 },
   { label: 'cartographer vs Anselm', difficulty: 'cartographer', oppIndex: 1 },
-  { label: 'cartographer vs Vesper', difficulty: 'cartographer', oppIndex: 2 },
-  { label: 'grand vs Vesper', difficulty: 'grand', oppIndex: 2 },
-  { label: 'cartographer vs Vesper + 2 relics + 2 drafts', difficulty: 'cartographer', oppIndex: 2,
-    relics: ['counter-compass', 'triad-seal'], bonusCards: ['petal-storm', 'orrery-knight'] },
+  { label: 'cartographer vs Rook', difficulty: 'cartographer', oppIndex: 2 },
+  { label: 'cartographer vs Ondine', difficulty: 'cartographer', oppIndex: 3 },
+  { label: 'cartographer vs Vesper', difficulty: 'cartographer', oppIndex: 4 },
+  { label: 'grand vs Vesper', difficulty: 'grand', oppIndex: 4 },
+  { label: 'cartographer vs Vesper + 4 relics + 4 drafts', difficulty: 'cartographer', oppIndex: 4,
+    relics: ['rally-banner', 'triad-seal', 'tideglass', 'piercing-quill'],
+    bonusCards: ['petal-storm', 'orrery-knight', 'canopy-herald', 'reef-herald'] },
   { label: 'random challenger vs Mira (cartographer)', difficulty: 'cartographer', oppIndex: 0, randomChallenger: true },
 ];
 const GAMES = 160;
@@ -237,6 +354,38 @@ for (const sc of scenarios) {
   console.log(`${sc.label}: challenger wins ${wins}/${GAMES} (${rate}%), avg ${(rounds / GAMES).toFixed(1)} rounds, timeouts ${timeouts}`);
   eq(timeouts, 0, `${sc.label}: every duel terminates`);
   ok(rate > 0 && rate < 100, `${sc.label}: win rate sane (${rate}%)`);
+}
+
+/* ---- full five-keeper campaign ---- */
+{
+  // Walk the whole ladder the way boot.js does: beat a keeper, draft
+  // a chart and a relic, face the next — every duel must terminate
+  // and the campaign must end bound or beaten, never stuck.
+  let bound = 0, beaten = 0;
+  for (let run = 0; run < 24; run++) {
+    const campaign = { bonusCards: [], relics: [] };
+    const rng = mulberry32(555000 + run * 131);
+    let charts = 0;
+    for (let k = 0; k < KEEPER_COUNT; k++) {
+      const r = simulate({
+        difficulty: 'cartographer', oppIndex: k,
+        relics: campaign.relics, bonusCards: campaign.bonusCards,
+        seed: 900000 + run * 10007 + k * 7919,
+      });
+      ok(r.end === 'win' || r.end === 'loss', `campaign ${run} keeper ${k} duel terminates (${r.end})`);
+      if (r.end !== 'win') break;
+      charts++;
+      if (k < KEEPER_COUNT - 1) {
+        applyDraftPick(campaign, draftChoicesFor(k, rng)[0]);
+        applyRelicPick(campaign, relicChoicesFor(campaign.relics, rng)[0]);
+      }
+    }
+    eq(campaign.bonusCards.length, Math.min(charts, KEEPER_COUNT - 1), `campaign ${run} drafts banked`);
+    eq(new Set(campaign.relics).size, campaign.relics.length, `campaign ${run} relics never repeat`);
+    if (charts === KEEPER_COUNT) bound++; else beaten++;
+  }
+  console.log(`campaigns: atlas bound ${bound}/24, beaten on the ladder ${beaten}/24`);
+  ok(bound + beaten === 24, 'every campaign reaches an ending');
 }
 
 console.log(`\n${checks} checks, ${failures} failures`);

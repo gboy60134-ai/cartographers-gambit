@@ -44,6 +44,26 @@ export const RELICS = {
     text: 'Draw one extra card at the start of every round.',
     hue: '#e0654a',
   },
+  'tideglass': {
+    name: 'Tideglass',
+    text: 'Your Lane Tide bonus is +2 power instead of +1.',
+    hue: '#7fd4e8',
+  },
+  'rally-banner': {
+    name: 'Rally Banner',
+    text: 'Your Rally cards grant +2 power to lane-mates instead of +1.',
+    hue: '#e8c877',
+  },
+  'piercing-quill': {
+    name: 'Piercing Quill',
+    text: 'Your Pierce cards gain +1 power (and still ignore shield).',
+    hue: '#ffb59f',
+  },
+  'aegis-inkpot': {
+    name: 'Aegis Inkpot',
+    text: 'Start every duel with +3 shield.',
+    hue: '#b7a8ec',
+  },
 };
 
 export const RELIC_IDS = Object.keys(RELICS);
@@ -78,6 +98,15 @@ export function relicGlyph(relicId, size = 26) {
     'surveyors-satchel': `<rect x="13" y="19" width="22" height="17" rx="3" fill="${hue}"/>` +
       `<path d="M13 26 h22 M20 19 a4 4 0 0 1 8 0" stroke="#0d1526" stroke-width="2.4" fill="none"/>` +
       `<circle cx="24" cy="30" r="2.6" fill="#f4e8cf"/>`,
+    'tideglass': `<path d="M18 12 h12 M20 12 v8 l-5 14 a4 4 0 0 0 4 6 h10 a4 4 0 0 0 4 -6 l-5 -14 v-8" fill="none" stroke="${hue}" stroke-width="2.6"/>` +
+      `<path d="M16 30 q4 -4 8 0 t8 0" stroke="#f4e8cf" stroke-width="2.6" fill="none" stroke-linecap="round"/>`,
+    'rally-banner': `<path d="M16 38 V12" stroke="#f4e8cf" stroke-width="3" stroke-linecap="round"/>` +
+      `<path d="M16 13 h19 l-5 6 5 6 H16 Z" fill="${hue}"/><circle cx="24" cy="19" r="2.6" fill="#0d1526"/>`,
+    'piercing-quill': `<path d="M34 10 Q20 16 16 34 Q30 30 36 16 Q37 12 34 10 Z" fill="${hue}"/>` +
+      `<path d="M33 13 Q24 24 17 33" stroke="#0d1526" stroke-width="2" fill="none"/>` +
+      `<path d="M14 38 l6 -4" stroke="#f4e8cf" stroke-width="2.6" stroke-linecap="round"/>`,
+    'aegis-inkpot': `<path d="M24 11 L36 16 V26 Q36 35 24 39 Q12 35 12 26 V16 Z" fill="none" stroke="${hue}" stroke-width="2.8"/>` +
+      `<path d="M24 18 c0 0 -5 6 -5 9 a5 4.6 0 0 0 10 0 c0 -3 -5 -9 -5 -9 Z" fill="${hue}"/>`,
   }[relicId] || `<circle cx="24" cy="24" r="7" fill="${hue}"/>`;
   return open + art + '</svg>';
 }

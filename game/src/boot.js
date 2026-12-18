@@ -6,7 +6,8 @@ import { applyLaneCombos, checkEnd, createMatch, finishRound, mulligan, playCard
 import { planKeeperTurn } from './ai.js';
 import { applyDraftPick, applyRelicPick, draftChoicesFor, relicChoicesFor } from './draft.js';
 import { RELICS } from './relics.js';
-import { draftHTML, endHTML, tableHTML, titleHTML } from './render.js';
+import { draftHTML, endHTML, pierceFloaterText, tableHTML, titleHTML } from './render.js';
+import { KEEPER_COUNT, isFinalKeeper } from './keepers.js';
 import { isMuted, setMuted, sfx } from './sound.js';
 import { stageShot } from './tableau.js';
 
@@ -22,9 +23,47 @@ let G = null;
 const ui = {
   difficulty: 'cartographer', chartsWon: 0, bonusCards: [], relics: [],
   draftChoices: null, relicChoices: null, draftCard: null, draftRelic: null,
-  help: false, banner: null, ribbon: null, laneFlash: null, floaters: null,
+  help: false, banner: null, ribbon: null, laneFlash: null, floaters: null, shockwave: false,
 };
 let busy = false; // true while the keeper plays or lanes resolve
+
+/* ---- motion beats, triggered here and keyframed in style.css ---- */
+
+/** Dealt cards flip face-up into the hand, one beat after render. */
+function cardFlipIn() {
+  for (const el of stage.querySelectorAll('.card.deal-in')) el.classList.add('flipping-in');
+}
+
+/** A card snapping into its lane pulses the lane's brass border. */
+function laneSnapPulse(laneIdx) {
+  const lane = stage.querySelectorAll('.lane')[laneIdx];
+  if (!lane) return;
+  lane.classList.remove('lane-pulse');
+  void lane.offsetWidth; // restart the pulse even on a repeat landing
+  lane.classList.add('lane-pulse');
+}
+
+/** A Triad throws an expanding shockwave ring across the table. */
+function triadShockwave() {
+  ui.shockwave = true;
+  render();
+  setTimeout(() => { ui.shockwave = false; if (screen === 'table') render(); }, 1500);
+}
+
+/** Damage, healing and shield numbers rise from a duelist's box. */
+function damageFloater(anchorId, text, kind) {
+  floater(anchorId, text, kind);
+}
+
+/** Pierce damage gets its own floater — the ward never flickered. */
+function pierceDamageFloater(anchorId, damage) {
+  floater(anchorId, pierceFloaterText(damage), 'pierce');
+}
+
+/** The win seal's flourish is pure CSS; this just sounds the win. */
+function winSealFlourish() {
+  sfx.win();
+}
 
 function fitStage() {
   const scale = Math.min(window.innerWidth / 1280, window.innerHeight / 800);
@@ -38,6 +77,7 @@ function render() {
   else if (screen === 'table') stage.innerHTML = tableHTML(G, ui);
   else if (screen === 'draft') stage.innerHTML = draftHTML(G, ui);
   else stage.innerHTML = endHTML(G, ui);
+  cardFlipIn();
   if (G) {
     for (const side of ['player', 'opp']) {
       for (const c of G[side].hand) c.fresh = false;
@@ -88,6 +128,14 @@ function reactToEvents(events) {
       floater('opp-box', ev.name, 'signature');
     } else if (ev.type === 'sap') {
       floater(ev.side === 'player' ? 'opp-box' : 'player-box', 'Sapped −2', 'dmg');
+    } else if (ev.type === 'rally') {
+      sfx.select();
+      laneSnapPulse(ev.lane);
+      floater(ev.side === 'player' ? 'player-box' : 'opp-box', 'Rally!', 'counter');
+    } else if (ev.type === 'pierce') {
+      floater(ev.side === 'player' ? 'opp-box' : 'player-box', 'Pierce', 'pierce');
+    } else if (ev.type === 'tide') {
+      floater(ev.side === 'player' ? 'player-box' : 'opp-box', `Tide +${ev.amount}`, 'shield');
     }
   }
 }
@@ -111,6 +159,7 @@ function tryPlaySelected(laneIdx) {
   if (!events) { sfx.click(); return; }
   G.selected = null;
   render();
+  laneSnapPulse(laneIdx);
   reactToEvents(events);
   announce(`Played into the ${G.lanes[laneIdx].name}. Ink left ${G.player.ink}.`);
 }
@@ -140,9 +189,12 @@ async function endTurn() {
     laneResults.push(ev);
     ui.laneFlash = ev.result === 'tie' ? null : { lane: i, result: ev.result };
     render();
-    if (ev.damage > 0) {
+    if (ev.damage > 0 && ev.pierced) {
       sfx.damage();
-      floater(ev.target === 'player' ? 'player-box' : 'opp-box', `−${ev.damage}`, 'dmg');
+      pierceDamageFloater(ev.target === 'player' ? 'player-box' : 'opp-box', ev.damage);
+    } else if (ev.damage > 0) {
+      sfx.damage();
+      damageFloater(ev.target === 'player' ? 'player-box' : 'opp-box', `−${ev.damage}`, 'dmg');
     } else if (ev.absorbed > 0) {
       sfx.shield();
       floater(ev.target === 'player' ? 'player-box' : 'opp-box', 'Warded', 'shield');
@@ -157,7 +209,7 @@ async function endTurn() {
   const combo = applyLaneCombos(G, laneResults);
   if (combo && combo.type === 'triad') {
     ui.ribbon = `✦ TRIAD! The table swept unbeaten — ${combo.bonus} bonus damage ✦`;
-    render();
+    triadShockwave();
     if (combo.damage > 0) floater('opp-box', `−${combo.damage}`, 'dmg');
     await showBanner('Triad!', `The table swept unbeaten — ${combo.bonus} bonus damage`, 1400);
   } else if (combo && combo.type === 'pair') {
@@ -175,7 +227,7 @@ async function endTurn() {
       ui.chartsWon = Math.max(ui.chartsWon, G.oppIndex + 1);
       // The reward draft is offered on the win screen itself: three
       // charts for the deck, three relics for the campaign.
-      if (G.oppIndex < 2) {
+      if (!isFinalKeeper(G.oppIndex)) {
         ui.draftChoices = draftChoicesFor(G.oppIndex, G.rng);
         ui.relicChoices = relicChoicesFor(ui.relics, G.rng);
         ui.draftCard = null;
@@ -186,7 +238,7 @@ async function endTurn() {
     G.screen = end;
     screen = end;
     render();
-    (end === 'win' ? sfx.win : sfx.lose)();
+    if (end === 'win') winSealFlourish(); else sfx.lose();
     announce(end === 'win' ? 'You claimed the chart.' : 'You lost the duel.');
   } else {
     sfx.deal();
@@ -208,7 +260,7 @@ function selectCard(uid) {
 
 const actions = {
   'difficulty': el => { ui.difficulty = el.dataset.value; sfx.click(); render(); },
-  'start': () => { sfx.click(); startMatch(Math.min(ui.chartsWon, 2)); },
+  'start': () => { sfx.click(); startMatch(Math.min(ui.chartsWon, KEEPER_COUNT - 1)); },
   'hand': el => selectCard(Number(el.dataset.value)),
   'lane': el => tryPlaySelected(Number(el.dataset.value)),
   'mulligan': () => {
@@ -220,7 +272,7 @@ const actions = {
   'mute': () => { setMuted(!isMuted()); render(); if (!isMuted()) sfx.click(); },
   'help': () => { ui.help = true; sfx.click(); render(); },
   'close-help': () => { ui.help = false; sfx.click(); render(); },
-  // Claiming chart one or two earns a reward draft — one chart for
+  // Claiming any chart but the last earns a reward draft — one chart for
   // the deck and one relic for the campaign — before the next keeper.
   // Picks are selections first; 'next' banks both and starts the duel.
   'draft-pick': el => {
@@ -261,7 +313,7 @@ const actions = {
     ui.draftCard = null;
     ui.draftRelic = null;
     announce(`${bankedCard.name} joins your deck. ${bankedRelic.name} claimed.`);
-    startMatch(Math.min(G.oppIndex + 1, 2));
+    startMatch(Math.min(G.oppIndex + 1, KEEPER_COUNT - 1));
   },
   'rematch': () => { sfx.click(); startMatch(G.oppIndex); },
   'restart': () => {
@@ -302,7 +354,7 @@ window.addEventListener('keydown', event => {
     } else if (n >= 4 && n <= 6 && ui.relicChoices && ui.relicChoices[n - 4]) {
       actions['relic-pick']({ dataset: { value: ui.relicChoices[n - 4] } });
     } else if (key === 'r' && screen !== 'draft') actions.rematch();
-    else if ((key === 'n' || key === 'enter') && screen !== 'loss' && G.oppIndex < 2) actions.next();
+    else if ((key === 'n' || key === 'enter') && screen !== 'loss' && !isFinalKeeper(G.oppIndex)) actions.next();
     return;
   }
   if (!G || busy) return;

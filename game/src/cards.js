@@ -1,4 +1,5 @@
-// The card catalogue: four suits of the map-room, eight charts apiece.
+// The card catalogue: four suits of the map-room, twelve charts apiece —
+// forty-eight in all, nine abilities between them.
 // Pure data plus drawn SVG builders (suit glyphs and one unique scene
 // per card) — no DOM, no network, no emoji, no external assets.
 
@@ -27,6 +28,8 @@ export const ABILITIES = {
   anchor: { label: 'Anchor', text: '<b>Anchor</b> — holds this lane next round.' },
   sap:    { label: 'Sap',    text: '<b>Sap</b> — strongest foe here −2 power.' },
   echo:   { label: 'Echo',   text: '<b>Echo</b> — +1 per other ally in play (max +3).' },
+  rally:  { label: 'Rally',  text: '<b>Rally</b> — other allies in this lane +1 power.' },
+  pierce: { label: 'Pierce', text: '<b>Pierce</b> — this lane’s damage ignores shield.' },
   none:   { label: '',       text: 'No ability — raw charted power.' },
 };
 
@@ -40,6 +43,10 @@ const ROWS = [
   ['eclipse-astrologer','Eclipse Astrologer','comet', 4, 4, 'sap',    'She dims other people’s stars.'],
   ['starfall-scribe', 'Starfall Scribe',     'comet', 5, 7, 'siphon', 'Writes with light borrowed from you.'],
   ['ninth-comet',     'The Ninth Comet',     'comet', 6, 9, 'surge',  'Eight were warnings.'],
+  ['starlight-banner','Starlight Banner',    'comet', 2, 2, 'rally',  'Raise it, and every chart stands taller.'],
+  ['dawn-lance',      'Lance of Dawn',       'comet', 3, 4, 'pierce', 'It arrives before the ward wakes.'],
+  ['aurora-oracle',   'Aurora Oracle',       'comet', 4, 5, 'echo',   'She reads the sky in ribbons.'],
+  ['comet-choirmaster','Comet Choirmaster',  'comet', 5, 6, 'rally',  'He conducts falling stars in four-part harmony.'],
   ['brass-compass',   'Brass Compass',       'gear',  1, 2, 'chart',  'North is a polite suggestion.'],
   ['cogwheel-sentry', 'Cogwheel Sentry',     'gear',  2, 3, 'ward',   'It never blinks. It cannot.'],
   ['sprocket-swarm',  'Sprocket Swarm',      'gear',  2, 2, 'echo',   'One cog is a nuisance. Forty is a policy.'],
@@ -48,6 +55,10 @@ const ROWS = [
   ['rust-reaper',     'Rust Reaper',         'gear',  4, 4, 'sap',    'Everything iron owes him a harvest.'],
   ['clockwork-levi',  'Clockwork Leviathan', 'gear',  5, 8, 'anchor', 'Wound once a century. Due soon.'],
   ['brass-meridian',  'The Brass Meridian',  'gear',  6, 9, 'none',   'All longitudes kneel to it.'],
+  ['drum-major-engine','Drum-Major Engine',  'gear',  2, 2, 'rally',  'It beats time; the foundry marches.'],
+  ['rivet-lancer',    'Rivet Lancer',        'gear',  3, 3, 'pierce', 'One rivet, driven through any ward.'],
+  ['foundry-seer',    'Foundry Seer',        'gear',  4, 5, 'sap',    'She sees the flaw in every casting.'],
+  ['iron-standard',   'The Iron Standard',   'gear',  6, 8, 'rally',  'Planted once, never lowered.'],
   ['seedling-scribe', 'Seedling Scribe',     'bloom', 1, 2, 'siphon', 'Its ink is sap; its words grow.'],
   ['fern-alchemist',  'Fern Alchemist',      'bloom', 2, 3, 'siphon', 'Brews green gold from shade.'],
   ['spore-choir',     'Spore Choir',         'bloom', 3, 3, 'echo',   'Every cap hums a different note.'],
@@ -56,6 +67,10 @@ const ROWS = [
   ['petal-storm',     'Petal Storm',         'bloom', 4, 5, 'surge',  'Beautiful, until it is not.'],
   ['elder-rootkeep',  'Elder Rootkeeper',    'bloom', 5, 7, 'siphon', 'The forest lends; it collects.'],
   ['verdant-atlas',   'The Verdant Atlas',   'bloom', 6, 8, 'chart',  'Every page is a living map.'],
+  ['briar-banner',    'Briar Banner',        'bloom', 1, 1, 'rally',  'A thorn flag the whole hedge salutes.'],
+  ['thorn-lancer',    'Thorn Lancer',        'bloom', 3, 4, 'pierce', 'Her lance grew through the castle wall.'],
+  ['canopy-herald',   'Canopy Herald',       'bloom', 4, 4, 'chart',  'He announces spring from the highest bough.'],
+  ['worldroot-warden','Worldroot Warden',    'bloom', 5, 7, 'anchor', 'The door in the root has one keeper.'],
   ['tidepool-imp',    'Tidepool Imp',        'wave',  1, 2, 'surge',  'Small water, sharp opinions.'],
   ['foam-dancers',    'Foam Dancers',        'wave',  2, 3, 'echo',   'The surf keeps time; they keep step.'],
   ['harbour-siren',   'Harbour Siren',       'wave',  2, 4, 'none',   'Her song is a shipping forecast.'],
@@ -64,6 +79,10 @@ const ROWS = [
   ['coral-dread',     'Coral Dreadnought',   'wave',  4, 6, 'anchor', 'It does not sail. It stays.'],
   ['maelstrom-oracle','Maelstrom Oracle',    'wave',  5, 6, 'chart',  'Reads futures in the whirlpool.'],
   ['drowning-chart',  'The Drowning Chart',  'wave',  6, 9, 'siphon', 'The sea keeps what it maps.'],
+  ['tide-drummer',    'Tide Drummer',        'wave',  1, 1, 'rally',  'The surf marches to her shell-drum.'],
+  ['harpoon-saint',   'Harpoon Saint',       'wave',  2, 3, 'pierce', 'Blessed harpoons ignore blessed shields.'],
+  ['reef-herald',     'Reef Herald',         'wave',  4, 5, 'siphon', 'His conch call mends the fleet.'],
+  ['abyssal-lancer',  'Abyssal Lancer',      'wave',  5, 6, 'pierce', 'She charges up from the lightless deep.'],
 ];
 
 export const CARDS = Object.fromEntries(ROWS.map(([id, name, suit, cost, power, ability, flavour]) =>
@@ -86,15 +105,16 @@ function shuffled(list, rng) {
 }
 
 /**
- * A fresh 24-card deck drawn from the 32-card catalogue: six of the
- * eight charts of every suit, sampled by rng, so no two duels deal
- * quite the same atlas. Drafted charts are added on top by state.js.
+ * A fresh 36-card deck drawn from the 48-card catalogue: nine of the
+ * twelve charts of every suit, sampled by rng, so no two duels deal
+ * quite the same atlas and every suit keeps its resonance depth.
+ * Drafted charts are added on top by state.js.
  */
 export function buildDeck(rng) {
   const picked = [];
   for (const suit of Object.keys(SUITS)) {
     const ofSuit = CARD_IDS.filter(id => CARDS[id].suit === suit);
-    picked.push(...shuffled(ofSuit, rng).slice(0, 6));
+    picked.push(...shuffled(ofSuit, rng).slice(0, 9));
   }
   return shuffled(picked, rng).map(makeInstance);
 }
@@ -260,6 +280,23 @@ const SCENE_ART = {
   'ninth-comet': P => `<circle cx="104" cy="44" r="23" fill="${LIGHT}"/><circle cx="104" cy="44" r="31" fill="none" stroke="${P.glow}" stroke-width="2.6" opacity=".7"/>` +
     `<path d="M88 60 L26 108 M100 66 L52 112 M80 52 L16 84" stroke="${P.glow}" stroke-width="5" stroke-linecap="round"/>` +
     [0, 1, 2, 3, 4, 5, 6, 7].map(i => star4(30 + i * 20, 16 + (i % 2) * 9, 5.5, P.glow)).join(''),
+  'starlight-banner': P => `<path d="M62 112 V14" stroke="${LIGHT}" stroke-width="5" stroke-linecap="round"/>` +
+    `<path d="M62 16 Q104 4 148 20 Q104 34 62 44 Z" fill="${SIL}" stroke="${P.glow}" stroke-width="2.6"/>` +
+    star4(104, 24, 13, P.glow) + star4(140, 62, 7, LIGHT) + star4(44, 66, 6, P.glow) +
+    `<path d="M62 44 q10 16 -2 28 M148 20 q8 14 -2 26" stroke="${P.glow}" stroke-width="2.4" fill="none"/>`,
+  'dawn-lance': P => `<circle cx="156" cy="30" r="17" fill="${LIGHT}"/>` +
+    `<path d="M156 4 v8 M182 30 h-8 M174 12 l-6 6 M138 12 l6 6" stroke="${P.glow}" stroke-width="3.4" stroke-linecap="round"/>` +
+    `<path d="M28 104 L138 34" stroke="${LIGHT}" stroke-width="6" stroke-linecap="round"/>` +
+    `<path d="M138 20 L158 30 L140 46 Z" fill="${P.glow}"/>` +
+    `<path d="M44 88 l16 12 M34 96 l14 10" stroke="${P.glow}" stroke-width="4" stroke-linecap="round"/>`,
+  'aurora-oracle': P => `<path d="M8 30 Q60 6 104 26 T196 18 L196 40 Q140 58 96 40 T8 52 Z" fill="${P.glow}" opacity=".5"/>` +
+    `<path d="M8 52 Q64 30 112 48 T196 42 L196 60 Q136 78 88 62 T8 72 Z" fill="${LIGHT}" opacity=".38"/>` +
+    `<path d="M84 118 L92 82 a8 8 0 0 1 16 0 L116 118 Z" fill="${SIL}"/><circle cx="100" cy="76" r="8" fill="${SIL}"/>` +
+    `<ellipse cx="100" cy="98" rx="13" ry="8" fill="none" stroke="${P.glow}" stroke-width="2.6"/><circle cx="100" cy="98" r="3.6" fill="${P.glow}"/>`,
+  'comet-choirmaster': P => `<circle cx="100" cy="40" r="16" fill="${LIGHT}"/>` +
+    `<path d="M88 52 L40 98 M100 56 L66 104 M80 46 L28 78" stroke="${P.glow}" stroke-width="4.4" stroke-linecap="round"/>` +
+    `<path d="M118 66 L158 34" stroke="${LIGHT}" stroke-width="4" stroke-linecap="round"/>` + star4(164, 30, 8, P.glow) +
+    [52, 84, 116, 148].map((x, i) => `<circle cx="${x}" cy="${88 - (i % 2) * 10}" r="6" fill="${SIL}"/><path d="M${x + 6} ${88 - (i % 2) * 10} v-16" stroke="${SIL}" stroke-width="3.4"/>`).join(''),
   /* ---- gear ---- */
   'brass-compass': P => `<circle cx="100" cy="54" r="38" fill="${SIL}" stroke="${P.glow}" stroke-width="3"/>` +
     `<path d="M100 22 L108 46 L132 54 L108 62 L100 86 L92 62 L68 54 L92 46 Z" fill="${P.glow}"/>` +
@@ -293,6 +330,24 @@ const SCENE_ART = {
     `<ellipse cx="100" cy="50" rx="34" ry="13" fill="none" stroke="${P.glow}" stroke-width="2.2"/>` +
     `<path d="M100 84 v14 M74 108 h52 M86 98 h28" stroke="${LIGHT}" stroke-width="4" stroke-linecap="round"/>` +
     star4(150, 24, 7, P.glow),
+  'drum-major-engine': P => `<ellipse cx="100" cy="66" rx="42" ry="14" fill="${LIGHT}"/>` +
+    `<path d="M58 66 v30 q42 16 84 0 V66 q-42 14 -84 0" fill="${SIL}" stroke="${P.glow}" stroke-width="2.6"/>` +
+    `<path d="M66 78 l14 14 M86 84 l14 -14 M106 84 l14 14 M126 78 l10 10" stroke="${P.glow}" stroke-width="2.6"/>` +
+    `<path d="M64 18 L92 54 M140 14 L112 52" stroke="${LIGHT}" stroke-width="5" stroke-linecap="round"/>` +
+    `<circle cx="62" cy="16" r="7" fill="${P.glow}"/><circle cx="142" cy="12" r="7" fill="${P.glow}"/>`,
+  'rivet-lancer': P => `<path d="M118 22 L152 32 V62 Q152 92 118 106 Q84 92 84 62 V32 Z" fill="${SIL}" stroke="${P.glow}" stroke-width="3"/>` +
+    `<path d="M22 96 L142 44" stroke="${LIGHT}" stroke-width="6" stroke-linecap="round"/>` +
+    `<path d="M142 30 L164 40 L146 58 Z" fill="${P.glow}"/>` +
+    `<circle cx="118" cy="58" r="9" fill="${LIGHT}"/><circle cx="118" cy="58" r="4" fill="${SIL}"/>` +
+    `<path d="M96 84 l-12 12 M132 88 l10 12" stroke="${P.glow}" stroke-width="3" stroke-linecap="round"/>`,
+  'foundry-seer': P => `<path d="M48 112 V58 a52 44 0 0 1 104 0 v54 Z" fill="${SIL}" stroke="${P.glow}" stroke-width="2.6"/>` +
+    `<path d="M72 112 V74 a28 24 0 0 1 56 0 v38 Z" fill="#0a1220"/>` +
+    `<path d="M100 104 q-18 -20 -6 -38 q4 10 10 12 q-2 -14 8 -24 q16 22 4 40 q-6 10 -16 10" fill="${P.glow}"/>` +
+    `<ellipse cx="100" cy="44" rx="16" ry="9" fill="none" stroke="${LIGHT}" stroke-width="2.6"/><circle cx="100" cy="44" r="4.4" fill="${LIGHT}"/>`,
+  'iron-standard': P => `<path d="M56 114 V10" stroke="${LIGHT}" stroke-width="6" stroke-linecap="round"/>` +
+    `<path d="M56 12 h96 l-18 22 18 22 H56 Z" fill="${SIL}" stroke="${P.glow}" stroke-width="3"/>` +
+    gearAt(96, 34, 14, P.glow, SIL) +
+    `<path d="M40 114 h34 M56 96 l-18 18 M56 96 l18 18" stroke="${SIL}" stroke-width="6" stroke-linecap="round"/>`,
   /* ---- bloom ---- */
   'seedling-scribe': P => `<path d="M74 118 L80 88 h40 L126 118 Z" fill="${SIL}"/>` +
     `<path d="M100 88 V54" stroke="${P.glow}" stroke-width="4.4" stroke-linecap="round"/>` +
@@ -332,6 +387,25 @@ const SCENE_ART = {
     `<path d="M100 66 V40 M100 48 q-16 -2 -24 -16 M100 44 q16 -4 22 -18" stroke="${SIL}" stroke-width="4.4" fill="none" stroke-linecap="round"/>` +
     `<circle cx="72" cy="30" r="13" fill="${SIL}"/><circle cx="100" cy="22" r="16" fill="${SIL}"/><circle cx="128" cy="28" r="12" fill="${SIL}"/>` +
     `<circle cx="88" cy="26" r="2.8" fill="${P.glow}"/><circle cx="116" cy="34" r="2.6" fill="${P.glow}"/>`,
+  'briar-banner': P => `<path d="M64 112 Q58 58 70 14" stroke="${SIL}" stroke-width="6" fill="none" stroke-linecap="round"/>` +
+    `<path d="M68 18 Q112 8 146 28 Q108 42 68 48 Z" fill="${LIGHT}"/>` +
+    `<path d="M84 28 q14 2 22 10 M84 38 q16 -2 28 -8" stroke="${P.deep}" stroke-width="2.4" fill="none"/>` +
+    `<path d="M64 74 l-16 -6 8 14 M66 52 l-15 -9 5 16 M140 62 q12 10 8 24" stroke="${P.glow}" stroke-width="3.4" fill="none" stroke-linecap="round"/>` +
+    `<circle cx="106" cy="30" r="5" fill="${P.glow}"/>`,
+  'thorn-lancer': P => `<path d="M26 104 Q86 66 146 30" stroke="${SIL}" stroke-width="7" fill="none" stroke-linecap="round"/>` +
+    `<path d="M146 14 L170 26 L150 48 Z" fill="${P.glow}"/>` +
+    `<path d="M62 82 l-4 -16 M92 64 l0 -17 M120 46 l6 -16" stroke="${LIGHT}" stroke-width="4" stroke-linecap="round"/>` +
+    [0, 1, 2, 3, 4, 5].map(i => `<ellipse cx="${52 + (i % 3) * 14}" cy="${98 - Math.floor(i / 3) * 13}" rx="9" ry="5" fill="${i % 2 ? P.glow : LIGHT}" transform="rotate(${i * 60} 66 92)"/>`).join('') +
+    `<circle cx="66" cy="92" r="5" fill="${SIL}"/>`,
+  'canopy-herald': P => `<path d="M94 114 Q98 76 88 52 M108 114 Q106 76 116 52" stroke="${SIL}" stroke-width="8" fill="none" stroke-linecap="round"/>` +
+    `<circle cx="62" cy="40" r="24" fill="${SIL}"/><circle cx="104" cy="28" r="28" fill="${SIL}"/><circle cx="146" cy="42" r="22" fill="${SIL}"/>` +
+    `<path d="M100 74 L150 58 l4 14 L106 88 Z" fill="${P.glow}"/><path d="M150 58 q16 8 4 14" fill="${LIGHT}"/>` +
+    `<circle cx="78" cy="48" r="3.4" fill="${P.glow}"/><circle cx="122" cy="36" r="3.6" fill="${LIGHT}"/>`,
+  'worldroot-warden': P => `<path d="M100 8 V44 M100 26 Q66 14 44 34 M100 22 Q134 8 158 30" stroke="${SIL}" stroke-width="9" fill="none" stroke-linecap="round"/>` +
+    `<path d="M62 114 Q64 58 100 50 Q136 58 138 114 Z" fill="${SIL}"/>` +
+    `<path d="M82 114 V84 a18 16 0 0 1 36 0 v30 Z" fill="#0a1220" stroke="${P.glow}" stroke-width="2.6"/>` +
+    `<circle cx="110" cy="96" r="3.4" fill="${P.glow}"/>` +
+    `<path d="M62 114 q-24 2 -38 -6 M138 114 q24 2 38 -6" stroke="${SIL}" stroke-width="7" fill="none" stroke-linecap="round"/>`,
   /* ---- wave ---- */
   'tidepool-imp': P => `<ellipse cx="100" cy="94" rx="56" ry="15" fill="none" stroke="${P.glow}" stroke-width="3"/>` +
     `<ellipse cx="100" cy="94" rx="38" ry="9" fill="none" stroke="${LIGHT}" stroke-width="2" opacity=".75"/>` +
@@ -370,6 +444,25 @@ const SCENE_ART = {
     `<path d="M130 22 v16 h14" fill="${P.glow}" transform="rotate(-7 100 60)"/>` +
     `<path d="M68 44 q18 -12 34 0 q16 10 30 -2 M68 62 q18 -12 34 0 M74 80 q14 -8 28 0" stroke="${P.deep}" stroke-width="2.6" fill="none" opacity=".75" transform="rotate(-7 100 60)"/>` +
     `<circle cx="52" cy="84" r="5" fill="none" stroke="${LIGHT}" stroke-width="2.2"/><circle cx="152" cy="72" r="4" fill="none" stroke="${LIGHT}" stroke-width="2.2"/><circle cx="160" cy="52" r="3" fill="none" stroke="${LIGHT}" stroke-width="2"/>`,
+  'tide-drummer': P => `<path d="M58 78 a42 30 0 0 1 84 0 q-42 18 -84 0" fill="${LIGHT}"/>` +
+    `<path d="M58 78 q42 18 84 0 l-8 22 q-34 12 -68 0 Z" fill="${SIL}" stroke="${P.glow}" stroke-width="2.6"/>` +
+    `<path d="M72 88 q10 -8 20 0 M104 92 q10 -8 20 0" stroke="${P.glow}" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+    `<path d="M52 30 L88 64 M150 26 L114 62" stroke="${LIGHT}" stroke-width="5" stroke-linecap="round"/>` +
+    `<circle cx="50" cy="28" r="7" fill="${P.glow}"/><circle cx="152" cy="24" r="7" fill="${P.glow}"/>`,
+  'harpoon-saint': P => `<ellipse cx="100" cy="26" rx="26" ry="9" fill="none" stroke="${P.glow}" stroke-width="4"/>` +
+    `<path d="M34 106 L132 40" stroke="${LIGHT}" stroke-width="6" stroke-linecap="round"/>` +
+    `<path d="M132 24 L156 34 L138 56 M132 40 l-18 2 M138 48 l-14 12" stroke="${P.glow}" stroke-width="5" fill="none" stroke-linecap="round"/>` +
+    `<path d="M58 88 q-18 14 -34 10 M76 76 q-10 18 -26 20" stroke="${SIL}" stroke-width="5" fill="none" stroke-linecap="round"/>`,
+  'reef-herald': P => `<path d="M52 108 q-6 -34 12 -52 M52 84 q-16 -4 -22 -18 M58 66 q14 -2 20 -16" stroke="${P.glow}" stroke-width="7" fill="none" stroke-linecap="round"/>` +
+    `<path d="M146 108 q6 -30 -8 -48 M146 86 q16 -6 20 -20" stroke="${SIL}" stroke-width="7" fill="none" stroke-linecap="round"/>` +
+    `<path d="M84 92 Q88 58 124 44 L138 66 Q112 84 96 100 Z" fill="${LIGHT}"/>` +
+    `<ellipse cx="130" cy="55" rx="13" ry="10" fill="${SIL}" transform="rotate(32 130 55)"/>` +
+    `<path d="M92 84 q14 -18 34 -28" stroke="${P.deep}" stroke-width="2.6" fill="none"/>`,
+  'abyssal-lancer': P => `<path d="M24 92 Q60 58 118 62 Q156 64 178 44 L172 74 Q178 96 150 102 Q84 114 40 104 Q20 100 24 92 Z" fill="${SIL}"/>` +
+    `<path d="M52 104 L142 30" stroke="${LIGHT}" stroke-width="6" stroke-linecap="round"/>` +
+    `<path d="M142 14 L166 26 L146 48 Z" fill="${P.glow}"/>` +
+    `<circle cx="52" cy="82" r="4.6" fill="${P.glow}"/>` +
+    `<path d="M120 62 q6 -22 24 -30" stroke="${SIL}" stroke-width="4" fill="none"/><circle cx="148" cy="30" r="6" fill="${P.glow}"/>`,
 };
 
 /**

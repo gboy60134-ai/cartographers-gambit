@@ -4,6 +4,11 @@
 
 import { CARDS, COUNTERS, COUNTER_VERBS, buildDeck, makeInstance } from './cards.js';
 import { hasRelic } from './relics.js';
+import { KEEPERS, keeperLifeBonus } from './keepers.js';
+import { tideBonusFor, tideLogLine } from './tides.js';
+
+/** The five keepers, re-exported so older callers keep one import. */
+export const OPPONENTS = KEEPERS;
 
 export const LANES = [
   { id: 'harbour',     name: 'Harbour',     suit: 'wave',  motto: 'Where every chart begins' },
@@ -20,20 +25,6 @@ export const DIFFICULTIES = {
                   blurb: 'The keepers hold deeper life and waste nothing. For master hands.' },
 };
 
-export const OPPONENTS = [
-  { name: 'Mira the Harbourmaster', role: 'Keeper of the Harbour Chart', suit: 'wave',
-    hue: '#e0654a', deep: '#5e2415', taunt: 'The tide took your chart, love. Come back at low water.',
-    intro: 'Mira stamps your blank chart with a coral seal. "Win my harbour, if you can read it."',
-    signature: { name: 'Tidebound', text: 'First Wave card each round +1 power.' } },
-  { name: 'Brother Anselm', role: 'Keeper of the Highland Chart', suit: 'bloom',
-    hue: '#2fa8a0', deep: '#0f423e', taunt: 'The high paths are not for hurried feet. Walk them again.',
-    intro: 'Anselm unrolls a chart that smells of rain. "The highlands test patience, not power."',
-    signature: { name: 'Rooted Patience', text: 'His first Bloom card each round anchors.' } },
-  { name: 'Grand Cartographer Vesper', role: 'Keeper of the Observatory Chart', suit: 'comet',
-    hue: '#7d6bc4', deep: '#2e2654', taunt: 'I filed your defeat between the stars. It is catalogued now.',
-    intro: 'Vesper dims the lamps. "Three charts make an atlas. You shall not finish yours."',
-    signature: { name: 'Starfall Edict', text: 'Comet Surge strikes for +3.' } },
-];
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -54,7 +45,7 @@ function shuffleInPlace(deck, rng) {
 }
 
 function newSide(life, rng, bonusDefIds = []) {
-  // Drafted charts join the sampled 24, so a campaign deck grows
+  // Drafted charts join the sampled 36, so a campaign deck grows
   // by one card for every keeper already beaten.
   const deck = buildDeck(rng);
   for (const defId of bonusDefIds) {
@@ -72,14 +63,17 @@ export function createMatch({ difficulty = 'cartographer', oppIndex = 0, chartsW
   const rng = mulberry32(seed);
   const G = {
     screen: 'table', difficulty, oppIndex, chartsWon, seed,
-    opponent: OPPONENTS[oppIndex],
+    opponent: OPPONENTS[Math.max(0, Math.min(OPPONENTS.length - 1, oppIndex))],
     round: 1, phase: 'play', // play | ai | resolve | over
     player: newSide(diff.playerLife, rng, bonusCards),
-    opp: newSide(diff.oppLife, rng),
+    // Later keepers hold deeper life: the ladder itself is the ramp,
+    // and the relics drafted on the way up are how you climb it.
+    opp: newSide(diff.oppLife + keeperLifeBonus(oppIndex), rng),
     bonusCards: [...bonusCards],
     relics: [...relics],
     mulliganUsed: false,
-    signatureUsedThisRound: false, // Mira's Tidebound, once per round
+    signatureUsedThisRound: false, // each keeper's signature, once per round
+    ondineSap: null, // {lane, uid} Sister Ondine's Undertow Psalm target
     lanes: LANES.map(l => ({ ...l, player: [], opp: [] })),
     log: [], selected: null, banner: null,
     stats: { dealt: 0, taken: 0, played: 0, lanesWon: 0, lanesLost: 0, healed: 0, triads: 0, pairs: 0, counters: 0 },
@@ -88,10 +82,12 @@ export function createMatch({ difficulty = 'cartographer', oppIndex = 0, chartsW
   // Relics that bend the opening position do so before the first draw.
   if (hasRelic(G, 'brass-inkwell')) { G.player.ink += 1; G.player.inkMax += 1; }
   if (hasRelic(G, 'wardstone')) G.player.shield += 2;
+  if (hasRelic(G, 'aegis-inkpot')) G.player.shield += 3;
   drawCards(G, 'player', 5);
   drawCards(G, 'opp', 5);
   pushLog(G, `<b>${G.opponent.name}</b> takes the far side of the table.`, '');
   pushLog(G, `Signature — <b>${G.opponent.signature.name}</b>: ${G.opponent.signature.text}`, 'bad');
+  pushLog(G, tideLogLine(1), '');
   pushLog(G, `Round 1 — you hold <b>${G.player.ink} ink</b>. Play cards into the three lanes.`, '');
   return G;
 }
@@ -131,7 +127,15 @@ export function drawCards(G, side, n) {
  *  - counter:   +1 (+2 with the Compass) when the far side of the
  *               lane holds the suit this card's suit beats on the wheel
  *  - echo:      +1 per other allied card anywhere on the table, max +3
- *  - signature: Mira's Tidebound +1, banked on the instance at play time
+ *  - rally:     +1 (+2 with the Rally Banner) per other Rally card
+ *               standing in the same lane — banners lift their mates,
+ *               never themselves, and two banners lift each other
+ *  - tide:      +1 (+2 with the Tideglass) when the Lane Tide favours
+ *               this card's suit in this lane this round
+ *  - pierce:    the card's lane damage ignores shield; the Piercing
+ *               Quill also banks it +1 power (pierceBonus)
+ *  - signature: Mira's Tidebound +1, banked on the instance at play
+ *               time; Ondine's Undertow Psalm −1 on her chosen target
  * Surge and Sap are conditional on the whole lane, so cardPower adds
  * those separately; `sapped` here only reports the −2 is landing.
  */
@@ -146,9 +150,16 @@ export function cardBonuses(G, laneIdx, side, inst, { withSap = true } = {}) {
     ? (side === 'player' && hasRelic(G, 'counter-compass') ? 2 : 1) : 0;
   const alliesInPlay = G.lanes.reduce((n, lane) => n + lane[side].length, 0);
   const echo = def.ability === 'echo' ? Math.min(3, Math.max(0, alliesInPlay - 1)) : 0;
+  const rallyPerBanner = side === 'player' && hasRelic(G, 'rally-banner') ? 2 : 1;
+  const rally = mates.filter(m => m !== inst && CARDS[m.defId].ability === 'rally').length * rallyPerBanner;
+  const tide = tideBonusFor(G, laneIdx, side, def);
+  const pierce = def.ability === 'pierce';
+  const pierceBonus = pierce && side === 'player' && hasRelic(G, 'piercing-quill') ? 1 : 0;
   const signature = inst.sigBonus || 0;
+  const signatureSap = withSap && side === 'player' && G.ondineSap &&
+    G.ondineSap.lane === laneIdx && G.ondineSap.uid === inst.uid ? 1 : 0;
   const sapped = withSap && isSapTarget(G, laneIdx, side, inst);
-  return { resonance, counter, echo, signature, sapped };
+  return { resonance, counter, echo, rally, tide, pierce, pierceBonus, signature, signatureSap, sapped };
 }
 
 /**
@@ -170,15 +181,21 @@ export function isSapTarget(G, laneIdx, side, inst) {
 
 /** Surge size: Vesper's Starfall Edict makes his Comet Surge +3. */
 export function surgeAmount(G, side, def) {
-  return side === 'opp' && G.oppIndex === 2 && def.suit === 'comet' ? 3 : 2;
+  return side === 'opp' && G.oppIndex === OPPONENTS.length - 1 && def.suit === 'comet' ? 3 : 2;
+}
+
+/** True when a Pierce card stands on this side of the lane. */
+export function laneHasPierce(G, laneIdx, side) {
+  return G.lanes[laneIdx][side].some(m => CARDS[m.defId].ability === 'pierce');
 }
 
 /** Power of one card in context: base + standing bonuses − Sap + Surge. */
 export function cardPower(G, laneIdx, side, inst, { withSurge = true, withSap = true } = {}) {
   const def = CARDS[inst.defId];
   const b = cardBonuses(G, laneIdx, side, inst, { withSap });
-  let p = def.power + b.resonance + b.counter + b.echo + b.signature;
+  let p = def.power + b.resonance + b.counter + b.echo + b.rally + b.tide + b.pierceBonus + b.signature;
   if (withSap && b.sapped) p -= 2;
+  if (withSap) p -= b.signatureSap;
   if (withSurge && def.ability === 'surge') {
     const mine = lanePower(G, laneIdx, side, { withSurge: false });
     const theirs = lanePower(G, laneIdx, side === 'player' ? 'opp' : 'player', { withSurge: false });
@@ -226,23 +243,65 @@ export function playCard(G, side, uid, laneIdx) {
     inst.sigBonus = 1;
     G.signatureUsedThisRound = true;
   }
+  // Captain Rook's Iron Ward: his first Gear card each round raises
+  // the same +3 shield a Ward card grants, on top of its own ability.
+  let rookWard = false;
+  if (side === 'opp' && G.oppIndex === 2 && def.suit === 'gear' && !G.signatureUsedThisRound) {
+    G.signatureUsedThisRound = true;
+    rookWard = true;
+  }
   G.lanes[laneIdx][side].push(inst);
-  const who = side === 'player' ? 'You play' : `${G.opponent.name.split(' ')[0]} plays`;
+  // Sister Ondine's Undertow Psalm: her first Wave card each round
+  // drags the strongest opposing card already in its lane down by 1.
+  // The target is named at play time and keeps the mark all round.
+  let ondineTarget = null;
+  if (side === 'opp' && G.oppIndex === 3 && def.suit === 'wave' && !G.signatureUsedThisRound) {
+    G.signatureUsedThisRound = true;
+    let best = -Infinity;
+    for (const m of G.lanes[laneIdx].player) {
+      const p = cardPower(G, laneIdx, 'player', m, { withSurge: false, withSap: false });
+      if (p > best) { best = p; ondineTarget = m; }
+    }
+    G.ondineSap = ondineTarget ? { lane: laneIdx, uid: ondineTarget.uid } : null;
+  }
+  const who = side === 'player' ? 'You play' : `${G.opponent.shortName || G.opponent.name.split(' ')[0]} plays`;
   pushLog(G, `${who} <b>${def.name}</b> (${def.power}) into the ${G.lanes[laneIdx].name}.`, side === 'player' ? 'good' : 'bad');
   const events = [{ type: 'play', side, lane: laneIdx, def }];
   if (inst.sigBonus > 0) {
     pushLog(G, `<b>Tidebound</b> — Mira's first Wave chart rides the swell: <b>+1 power</b>.`, 'bad');
     events.push({ type: 'signature', side, name: 'Tidebound' });
   }
-  if (side === 'opp' && G.oppIndex === 2 && def.suit === 'comet' && def.ability === 'surge') {
+  if (rookWard) {
+    S.shield += 3;
+    pushLog(G, `<b>Iron Ward</b> — Rook's first Gear chart raises his ward: <span class="heal">+3 shield</span>.`, 'bad');
+    events.push({ type: 'signature', side, name: 'Iron Ward' });
+    events.push({ type: 'shield', side, amount: 3 });
+  }
+  if (ondineTarget) {
+    pushLog(G, `<b>Undertow Psalm</b> — Ondine drags <b>${CARDS[ondineTarget.defId].name}</b> down: <b>−1 power</b>.`, 'bad');
+    events.push({ type: 'signature', side, name: 'Undertow Psalm' });
+  }
+  if (side === 'opp' && G.oppIndex === OPPONENTS.length - 1 && def.suit === 'comet' && def.ability === 'surge') {
     pushLog(G, `<b>Starfall Edict</b> — Vesper's Comet Surge will strike for <b>+3</b>.`, 'bad');
     events.push({ type: 'signature', side, name: 'Starfall Edict' });
+  }
+  if (def.ability === 'rally') {
+    pushLog(G, `<b>Rally</b> — ${def.name} lifts every other ally in the ${G.lanes[laneIdx].name}: <b>+${side === 'player' && hasRelic(G, 'rally-banner') ? 2 : 1} power</b>.`, side === 'player' ? 'good' : 'bad');
+    events.push({ type: 'rally', side, lane: laneIdx });
+  }
+  if (def.ability === 'pierce') {
+    pushLog(G, `<b>Pierce</b> — ${def.name} will drive this lane's damage <b>through shield</b>.`, side === 'player' ? 'good' : 'bad');
+    events.push({ type: 'pierce', side, lane: laneIdx });
   }
   const bonuses = cardBonuses(G, laneIdx, side, inst);
   if (bonuses.counter > 0) {
     if (side === 'player') G.stats.counters++;
     pushLog(G, `Counter — ${def.suit} ${COUNTER_VERBS[def.suit]} ${COUNTERS[def.suit]}: <b>+${bonuses.counter} power</b>.`, side === 'player' ? 'good' : 'bad');
     events.push({ type: 'counter', side, lane: laneIdx, amount: bonuses.counter });
+  }
+  if (bonuses.tide > 0) {
+    pushLog(G, `<b>Lane Tide</b> — the ${G.lanes[laneIdx].name} favours ${def.suit}: <b>+${bonuses.tide} power</b>.`, side === 'player' ? 'good' : 'bad');
+    events.push({ type: 'tide', side, lane: laneIdx, amount: bonuses.tide });
   }
   if (def.ability === 'sap') {
     pushLog(G, `<b>Sap</b> — the strongest chart across the ${G.lanes[laneIdx].name} wilts: <b>−2 power</b>.`, side === 'player' ? 'good' : 'bad');
@@ -266,13 +325,15 @@ export function playCard(G, side, uid, laneIdx) {
   return events;
 }
 
-function dealDamage(G, side, amount) {
+function dealDamage(G, side, amount, { pierce = false } = {}) {
   const S = G[side];
-  const absorbed = Math.min(S.shield, amount);
+  // Pierce drives the lane's whole difference past the ward: shield
+  // is neither spent nor counted, the damage simply lands.
+  const absorbed = pierce ? 0 : Math.min(S.shield, amount);
   S.shield -= absorbed;
   const through = amount - absorbed;
   S.life -= through;
-  return { absorbed, through };
+  return { absorbed, through, pierced: pierce && amount > 0 };
 }
 
 /** Resolve one lane; returns an event describing damage, or null for a tie/empty. */
@@ -286,16 +347,18 @@ export function resolveLane(G, laneIdx) {
   }
   if (mine > theirs) {
     const dmg = mine - theirs;
-    const { absorbed, through } = dealDamage(G, 'opp', dmg);
+    const pierce = laneHasPierce(G, laneIdx, 'player');
+    const { absorbed, through, pierced } = dealDamage(G, 'opp', dmg, { pierce });
     G.stats.dealt += through; G.stats.lanesWon++;
-    pushLog(G, `You take the ${lane.name} ${mine}–${theirs}: <span class="dmg">${through} damage</span>${absorbed ? ` (${absorbed} warded)` : ''}.`, 'good');
-    return { lane: laneIdx, result: 'win', mine, theirs, damage: through, absorbed, target: 'opp' };
+    pushLog(G, `You take the ${lane.name} ${mine}–${theirs}: <span class="dmg">${through} damage</span>${pierced ? ' (<b>Pierce</b> — through shield)' : absorbed ? ` (${absorbed} warded)` : ''}.`, 'good');
+    return { lane: laneIdx, result: 'win', mine, theirs, damage: through, absorbed, pierced, target: 'opp' };
   }
   const dmg = theirs - mine;
-  const { absorbed, through } = dealDamage(G, 'player', dmg);
+  const pierce = laneHasPierce(G, laneIdx, 'opp');
+  const { absorbed, through, pierced } = dealDamage(G, 'player', dmg, { pierce });
   G.stats.taken += through; G.stats.lanesLost++;
-  pushLog(G, `${G.opponent.name.split(' ')[0]} takes the ${lane.name} ${theirs}–${mine}: <span class="dmg">${through} damage</span>${absorbed ? ` (${absorbed} warded)` : ''}.`, 'bad');
-  return { lane: laneIdx, result: 'lose', mine, theirs, damage: through, absorbed, target: 'player' };
+  pushLog(G, `${G.opponent.shortName || G.opponent.name.split(' ')[0]} takes the ${lane.name} ${theirs}–${mine}: <span class="dmg">${through} damage</span>${pierced ? ' (<b>Pierce</b> — through shield)' : absorbed ? ` (${absorbed} warded)` : ''}.`, 'bad');
+  return { lane: laneIdx, result: 'lose', mine, theirs, damage: through, absorbed, pierced, target: 'player' };
 }
 
 /**
@@ -386,6 +449,7 @@ export function finishRound(G) {
   if (end) return end;
   G.round++;
   G.signatureUsedThisRound = false;
+  G.ondineSap = null;
   for (const side of ['player', 'opp']) {
     const S = G[side];
     S.inkMax = Math.min(8, S.inkMax + 1);
@@ -405,6 +469,7 @@ export function finishRound(G) {
   }
   G.phase = 'play';
   G.selected = null;
+  pushLog(G, tideLogLine(G.round), '');
   pushLog(G, `Round ${G.round} — ink rises to <b>${G.player.inkMax}</b>. Your move.`, '');
   return null;
 }

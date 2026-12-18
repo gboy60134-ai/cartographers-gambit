@@ -49,7 +49,7 @@ button{font-family:var(--serif);cursor:pointer}
 .btn.small{padding:7px 16px;font-size:13px}
 
 /* ---------- title screen ---------- */
-.title-wrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;padding-top:20px}
+.title-wrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;padding-top:14px}
 .title-eyebrow{color:var(--brass-bright);font-size:14px;letter-spacing:.42em;text-transform:uppercase}
 .title-name{
   margin-top:6px;font-size:54px;line-height:1.0;white-space:nowrap;font-weight:700;text-align:center;
@@ -82,7 +82,13 @@ button{font-family:var(--serif);cursor:pointer}
 .title-start{font-size:19px;padding:13px 52px}
 .title-keys{margin-top:9px;font-size:13px;color:var(--text-dim);letter-spacing:.04em}
 .title-keys b{color:var(--parchment);font-weight:700}
-.campaign-strip{display:flex;gap:10px;align-items:center;margin-top:12px;font-size:13px;color:var(--text-dim)}
+.campaign-strip{display:flex;gap:7px;align-items:center;margin-top:9px;font-size:12.5px;color:var(--text-dim);white-space:nowrap}
+.stats-strip{
+  margin-top:8px;padding:5px 22px;border-radius:20px;white-space:nowrap;
+  font-size:14px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--brass-bright);
+  border:1px solid rgba(201,162,75,.65);background:linear-gradient(180deg,rgba(19,32,60,.9),rgba(13,21,38,.9));
+  box-shadow:0 6px 16px rgba(0,0,0,.4);
+}
 .campaign-strip em{color:var(--brass-bright);font-style:normal}
 .campaign-strip .pip{width:11px;height:11px;border-radius:50%;border:1px solid var(--brass);background:transparent}
 .campaign-strip .pip.won{background:var(--brass);box-shadow:0 0 10px rgba(201,162,75,.8)}
@@ -144,9 +150,9 @@ button{font-family:var(--serif);cursor:pointer}
 .icon-btn:hover{border-color:var(--brass-bright);color:var(--brass-bright)}
 
 /* lanes */
-.lanes{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:9px 16px 6px;flex:1;min-height:0}
+.lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:9px 16px 6px;flex:1;min-height:0}
 .lane{
-  position:relative;border-radius:14px;padding:10px 10px 8px;
+  position:relative;min-width:0;border-radius:14px;padding:8px 10px 6px;
   background:
     radial-gradient(340px 200px at 50% 0%,rgba(244,232,207,.07),transparent 70%),
     linear-gradient(180deg,rgba(244,232,207,.05),rgba(0,0,0,.22));
@@ -155,7 +161,7 @@ button{font-family:var(--serif);cursor:pointer}
   display:flex;flex-direction:column;justify-content:center;
 }
 .lane.playable{border-color:var(--brass-bright);box-shadow:0 0 0 1px var(--brass-bright),0 0 26px rgba(201,162,75,.35),inset 0 0 40px rgba(201,162,75,.10);cursor:pointer}
-.lane-row{display:flex;justify-content:center;gap:9px;min-height:172px;align-items:flex-start}
+.lane-row{display:flex;justify-content:center;gap:9px;min-height:166px;align-items:flex-start}
 .lane-row:has(.card:nth-child(3)) .card{margin-left:-42px}
 .lane-row:has(.card:nth-child(4)) .card{margin-left:-60px}
 .lane-row .card:first-child{margin-left:0!important}
@@ -163,16 +169,24 @@ button{font-family:var(--serif);cursor:pointer}
 .lane-row .card:first-child{margin-left:0}
 .lane-row.player-side{align-items:flex-end}
 .lane-mid{
-  display:flex;align-items:center;gap:10px;margin:7px 2px;
+  display:flex;align-items:center;gap:7px;margin:5px 2px;height:50px;
 }
 .lane-mid::before,.lane-mid::after{content:"";flex:1;border-top:1px dashed rgba(201,162,75,.45)}
 .lane-name{
-  display:flex;align-items:center;gap:8px;padding:4px 14px;border-radius:20px;
+  display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px 16px;border-radius:16px;
   background:linear-gradient(180deg,#22355e,#13203c);border:1px solid rgba(201,162,75,.65);
-  font-size:13.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--parchment);white-space:nowrap;
+  font-size:12.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--parchment);white-space:nowrap;
+}
+.lane-title{display:inline-flex;align-items:center;gap:6px}
+/* the Lane Tide chip riding the favoured lane's nameplate */
+.tide-chip{
+  display:inline-flex;align-items:center;gap:4px;letter-spacing:.04em;
+  font-size:10px;font-weight:800;color:#06231f;padding:2px 8px 2px 5px;border-radius:12px;
+  background:linear-gradient(180deg,#7fd4e8,#2fa8a0);border:1px solid rgba(255,255,255,.65);
+  box-shadow:0 0 14px rgba(47,168,160,.75);
 }
 .lane-pow{
-  min-width:40px;text-align:center;font-size:19px;font-weight:700;padding:2px 8px;border-radius:8px;
+  min-width:34px;text-align:center;font-size:19px;font-weight:700;padding:2px 7px;border-radius:8px;
   background:rgba(0,0,0,.5);border:1px solid rgba(201,162,75,.45);color:var(--text-dim);
 }
 .lane-pow.leading{color:#fff;border-color:var(--brass-bright);box-shadow:0 0 14px rgba(201,162,75,.45)}
@@ -216,15 +230,15 @@ button{font-family:var(--serif);cursor:pointer}
 .card .ability b{font-style:normal;color:#33270e}
 .card .flavour{flex:none;padding:1px 46px 0 10px;color:#8a7648;line-height:1.25}
 .cost-badge{
-  position:absolute;top:5px;left:5px;z-index:3;width:30px;height:34px;
+  position:absolute;top:5px;left:5px;z-index:3;width:33px;height:37px;
   display:flex;align-items:center;justify-content:center;
-  color:#fff;font-weight:800;font-size:17px;text-shadow:0 1px 3px rgba(0,0,0,.7);
+  color:#fff;font-weight:800;font-size:18.5px;text-shadow:0 1px 3px rgba(0,0,0,.7);
   filter:drop-shadow(0 3px 5px rgba(0,0,0,.5));
 }
 .cost-badge svg{position:absolute;inset:0;width:100%;height:100%}
 .cost-badge span{position:relative;margin-top:5px}
 .pow-badge{
-  position:absolute;bottom:6px;right:6px;z-index:3;width:36px;height:36px;border-radius:50%;
+  position:absolute;bottom:6px;right:6px;z-index:3;width:40px;height:40px;border-radius:50%;
   display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;
   text-shadow:0 1px 3px rgba(0,0,0,.65);border:2px solid rgba(255,255,255,.75);
   box-shadow:0 4px 10px rgba(0,0,0,.5),inset 0 -6px 10px rgba(0,0,0,.35);
@@ -246,10 +260,10 @@ button{font-family:var(--serif);cursor:pointer}
 .card.hand{width:132px;height:186px;cursor:pointer;transition:transform .16s ease,box-shadow .16s ease,filter .16s}
 .card.hand .art{height:72px}
 .card.hand .cname{font-size:14px;min-height:33px}
-.card.hand .ability{font-size:11.5px}
+.card.hand .ability{font-size:12px}
 .card.hand .flavour{font-size:10px;padding-left:32px}
 .card.hand.title-card .flavour,.card.hand.draft-card .flavour,.card.hand.end-card .flavour{padding-left:10px}
-.card.hand .pow-badge{font-size:19px}
+.card.hand .pow-badge{font-size:21px}
 .card.hand:hover{transform:translateY(-16px) scale(1.045);z-index:6}
 .card.hand.selected{
   transform:translateY(-24px) scale(1.06);z-index:7;
@@ -265,13 +279,13 @@ button{font-family:var(--serif);cursor:pointer}
   display:flex;align-items:center;justify-content:center;box-shadow:0 4px 8px rgba(0,0,0,.5);
 }
 /* lane-size card */
-.card.lane-card{width:118px;height:170px}
-.card.lane-card .art{height:66px;margin:6px 6px 0}
+.card.lane-card{width:118px;height:164px}
+.card.lane-card .art{height:60px;margin:6px 6px 0}
 .card.lane-card .cname{font-size:12px;min-height:28px;padding:4px 8px 0}
-.card.lane-card .ability{font-size:10px;padding:1px 8px 0}
+.card.lane-card .ability{font-size:10.5px;padding:1px 8px 0}
 .card.lane-card .flavour{display:none}
-.card.lane-card .pow-badge{width:30px;height:30px;font-size:16px;bottom:5px;right:5px}
-.card.lane-card .cost-badge{width:24px;height:27px;font-size:13.5px}
+.card.lane-card .pow-badge{width:34px;height:34px;font-size:18px;bottom:5px;right:5px}
+.card.lane-card .cost-badge{width:27px;height:30px;font-size:15px}
 .card.lane-card .suit-band{font-size:8.5px;padding:2px 8px 2px 9px}
 .card.resonant{box-shadow:0 0 0 2px var(--brass-bright),0 0 22px rgba(232,200,119,.65),0 10px 22px rgba(0,0,0,.55)}
 .card.deal-in{animation:dealIn .5s cubic-bezier(.2,1.4,.4,1) both;transform-origin:50% 100%}
@@ -493,13 +507,14 @@ button{font-family:var(--serif);cursor:pointer}
 
 /* ---------- relic tray ---------- */
 .relic-tray{
-  display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;
-  padding:5px 10px;border-radius:10px;
+  display:flex;align-items:center;gap:7px;margin-top:6px;flex-wrap:wrap;
+  padding:4px 8px;border-radius:10px;
   background:linear-gradient(180deg,rgba(244,232,207,.08),rgba(0,0,0,.25));
   border:1px solid rgba(201,162,75,.4);
 }
 .relic-tray-label{font-size:10px;font-weight:800;letter-spacing:.2em;text-transform:uppercase;color:var(--brass-bright)}
-.relic-item{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--parchment)}
+.relic-item{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;color:var(--parchment)}
+.relic-item svg{width:24px;height:24px}
 .relic-none{font-size:12px;font-style:italic;color:var(--text-dim)}
 
 /* ---------- live bonus chips on lane cards ---------- */
@@ -518,6 +533,9 @@ button{font-family:var(--serif);cursor:pointer}
 .bonus-tag.signature{background:linear-gradient(180deg,#7d6bc4,#453a7d)}
 .bonus-tag.surge{background:linear-gradient(180deg,#9a86dd,#5d4da8)}
 .bonus-tag.sapped{background:linear-gradient(180deg,#5a6b4a,#33402a)}
+.bonus-tag.rally{background:linear-gradient(180deg,#e8c877,#a37f33);color:#2a1e05}
+.bonus-tag.tide{background:linear-gradient(180deg,#7fd4e8,#1d7a73)}
+.bonus-tag.pierce{background:linear-gradient(180deg,#ff8a6b,#8f3520)}
 .pow-badge.weakened{background:linear-gradient(180deg,#e0654a,#8f3520)!important}
 
 /* ---------- combo ribbon + extra floaters ---------- */
@@ -533,7 +551,20 @@ button{font-family:var(--serif);cursor:pointer}
 @keyframes ribbonIn{from{opacity:0;transform:translateY(-14px) scale(.92)}to{opacity:1;transform:none}}
 .floater.counter{color:#ffb59f;font-size:23px}
 .floater.signature{color:#cfc2f5;font-size:21px}
+.floater.pierce{color:#ffb59f;font-size:24px;letter-spacing:.04em}
 .floater.staged{animation:none;opacity:1}
+/* Triad shockwave: brass rings expanding across the whole table */
+.triad-shockwave{position:absolute;left:50%;top:52%;width:0;height:0;pointer-events:none;z-index:30}
+.triad-shockwave .shock-ring{
+  position:absolute;left:0;top:0;width:220px;height:220px;border-radius:50%;
+  border:3px solid rgba(232,200,119,.9);box-shadow:0 0 34px rgba(232,200,119,.65),inset 0 0 34px rgba(232,200,119,.4);
+  transform:translate(-50%,-50%);animation:shockOut 1.4s ease-out both;
+}
+.triad-shockwave .shock-ring.late{animation-delay:.28s;border-color:rgba(47,168,160,.8)}
+@keyframes shockOut{
+  0%{opacity:.95;transform:translate(-50%,-50%) scale(.35)}
+  100%{opacity:0;transform:translate(-50%,-50%) scale(3.6)}
+}
 
 /* ---------- reward picker: draft chart + claim relic ---------- */
 .reward-picker{display:flex;gap:34px;align-items:flex-start;margin-top:20px}
@@ -587,14 +618,14 @@ button{font-family:var(--serif);cursor:pointer}
 .next-keeper.compact-keeper .next-keeper-text h2{font-size:20px}
 
 /* ---------- codex overlay ---------- */
-.panel.codex{width:948px;max-height:752px;padding:20px 36px 16px;overflow-y:auto}
-.panel.codex h2{font-size:30px}
+.panel.codex{width:948px;max-height:764px;padding:16px 36px 12px;overflow-y:auto}
+.panel.codex h2{font-size:28px}
 .codex-grid{display:grid;grid-template-columns:1fr 1fr;gap:36px}
-.panel.codex h3{margin:12px 0 5px}
-.panel.codex p,.panel.codex li{font-size:13.4px;line-height:1.46}
+.panel.codex h3{margin:9px 0 4px}
+.panel.codex p,.panel.codex li{font-size:12.6px;line-height:1.4}
 .panel.codex .counter-legend{margin:4px 0 8px;font-size:11.5px;gap:7px;padding:6px 10px}
-.panel.codex .panel-btns{margin-top:14px}
-.codex-relics{list-style:none;margin-left:0!important;display:flex;flex-direction:column;gap:5px}
+.panel.codex .panel-btns{margin-top:10px}
+.codex-relics{list-style:none;margin-left:0!important;display:flex;flex-direction:column;gap:3px}
 .codex-relic{display:flex;align-items:center;gap:10px}
 .codex-relic svg{flex:none;width:26px;height:26px}
 
@@ -611,5 +642,6 @@ button{font-family:var(--serif);cursor:pointer}
 
 @media (prefers-reduced-motion: reduce){
   .card.deal-in,.card.keeper-in,.card.play-snap,.lane.lane-pulse,.banner,.floater,
-  .combo-ribbon,.win-flourish .ring,.win-flourish .spark,.win-rays{animation:none!important}
+  .combo-ribbon,.win-flourish .ring,.win-flourish .spark,.win-rays,
+  .triad-shockwave .shock-ring{animation:none!important}
 }

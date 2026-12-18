@@ -4,6 +4,7 @@
 
 import { CARDS, COUNTERS } from './cards.js';
 import { DIFFICULTIES, cardBonuses, lanePower, playCard } from './state.js';
+import { tideForRound } from './tides.js';
 
 function cloneForPlanning(G) {
   return {
@@ -11,6 +12,7 @@ function cloneForPlanning(G) {
     player: { ...G.player, hand: [...G.player.hand], deck: [...G.player.deck], discard: [...G.player.discard] },
     opp: { ...G.opp, hand: [...G.opp.hand], deck: [...G.opp.deck], discard: [...G.opp.discard] },
     lanes: G.lanes.map(l => ({ ...l, player: [...l.player], opp: [...l.opp] })),
+    ondineSap: G.ondineSap ? { ...G.ondineSap } : null,
     log: [], stats: { ...G.stats },
   };
 }
@@ -31,17 +33,31 @@ function evaluate(G) {
     // beyond the power lanePower already counts.
     for (const inst of G.lanes[i].opp) {
       const def = CARDS[inst.defId];
+      const b = cardBonuses(G, i, 'opp', inst);
       const rooted = def.ability === 'anchor' || (G.oppIndex === 1 && def.suit === 'bloom');
       if (rooted && !inst.anchored) score += 1.2;
       if (def.ability === 'echo') score += 0.5;
       if (def.ability === 'sap' && G.lanes[i].player.length > 0) score += 0.6;
-      if (cardBonuses(G, i, 'opp', inst).counter > 0) score += 0.4;
+      if (b.counter > 0) score += 0.4;
+      // Rally, Tide and Pierce are already inside lanePower; these
+      // premiums price what the power total cannot see — a banner
+      // grows with every mate still to come, a tide card holds the
+      // favoured ground, and Pierce makes the challenger's shield
+      // worthless in this lane. Rook's ward and Ondine's sap land
+      // through playCard, so their value shows up in shield/power.
+      if (def.ability === 'rally') score += 0.35 + G.lanes[i].opp.length * 0.25;
+      if (b.tide > 0) score += 0.3;
+      if (def.ability === 'pierce' && G.player.shield > 0) score += Math.min(2.4, G.player.shield * 0.55);
     }
-    // The challenger's Sap and Echo threaten next round too.
+    // The challenger's Sap, Echo, banners and lancers threaten too.
     for (const inst of G.lanes[i].player) {
       const def = CARDS[inst.defId];
+      const b = cardBonuses(G, i, 'player', inst);
       if (def.ability === 'sap' && G.lanes[i].opp.length > 0) score -= 0.5;
       if (def.ability === 'echo') score -= 0.4;
+      if (def.ability === 'rally') score -= 0.35 + G.lanes[i].player.length * 0.25;
+      if (b.tide > 0) score -= 0.3;
+      if (def.ability === 'pierce' && G.opp.shield > 0) score -= Math.min(2.4, G.opp.shield * 0.55);
     }
   }
   // Life and shield on both sides, so Ward and Siphon plays are
@@ -128,7 +144,11 @@ export function keeperIntent(G) {
       const hunter = Object.keys(COUNTERS).find(s => COUNTERS[s] === prey);
       return n + (suitWeight[hunter] ? 2.2 : 0);
     }, 0);
-    const score = (suitWeight[lane.suit] || 0) + Math.max(0, deficit) * 0.8 + counterBait;
+    // The Lane Tide pulls the keeper's eye too: a hand holding the
+    // favoured suit wants the favoured lane while the tide stands.
+    const tide = tideForRound(G.round);
+    const tidePull = tide.lane === i && suitWeight[tide.suit] ? 2.6 : 0;
+    const score = (suitWeight[lane.suit] || 0) + Math.max(0, deficit) * 0.8 + counterBait + tidePull;
     if (!best || score > best.score) best = { lane: i, score };
   }
   const lane = G.lanes[best.lane];
